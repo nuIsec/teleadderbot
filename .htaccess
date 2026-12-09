@@ -1,0 +1,18 @@
+# Apache security rules: expose only webhook.php to HTTP traffic.
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(app|cli|database|storage|tests|vendor)/ - [F,L]
+    RewriteRule ^(config\.php|composer\.json|composer\.lock|\.env.*|README\.md)$ - [F,L]
+</IfModule>
+
+<FilesMatch "^(config\.php|composer\.(json|lock)|\.env.*)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

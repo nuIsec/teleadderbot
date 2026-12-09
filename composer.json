@@ -1,0 +1,36 @@
+{
+    "name": "telegram-group-manager/php-bot",
+    "description": "Modular PHP Telegram Bot for authorized multi-account management, group announcements/moderation/admin export/invite links, mandatory channel subscriptions, session monitoring, and an in-bot admin dashboard.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.1",
+        "ext-curl": "*",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "ext-openssl": "*",
+        "ext-pdo": "*",
+        "danog/madelineproto": "^8.0"
+    },
+    "suggest": {
+        "ext-pdo_sqlite": "Required when using SQLite storage",
+        "ext-pdo_mysql": "Required when using MySQL/MariaDB storage"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^10.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "app/"
+        }
+    },
+    "scripts": {
+        "db:init": "php cli/init_db.php",
+        "monitor": "php cli/monitor.php",
+        "test": "php tests/run_tests.php"
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    }
+}

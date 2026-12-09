@@ -1,0 +1,6 @@
+{
+  "name": "Telegram Group & Account Manager Bot (PHP)",
+  "description": "A modular PHP Telegram Bot for authorized multi-account management, group moderation and announcements, mandatory channel subscriptions, session monitoring, and an in-bot admin dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

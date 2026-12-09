@@ -1,0 +1,13 @@
+/vendor/
+/storage/database/*.sqlite
+/storage/database/*.sqlite-wal
+/storage/database/*.sqlite-shm
+/storage/sessions/*
+!/storage/sessions/.gitkeep
+/storage/logs/*.log
+/storage/exports/*.json
+.env
+config.local.php
+*.madeline*
+node_modules/
+dist/

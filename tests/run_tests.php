@@ -286,10 +286,10 @@ function makeCallbackUpdate(int $userId, string $username, string $firstName, st
     ];
 }
 
-// 0. Single .env configuration checks
+// 0. Single .env runtime configuration & .env.example template checks
 assertTrue(is_file($rootDir . '/.env'), 'Single .env file exists at project root');
+assertTrue(is_file($rootDir . '/.env.example'), '.env.example template file exists at project root');
 assertTrue(!file_exists($rootDir . '/config.php'), 'config.php has been removed');
-assertTrue(!file_exists($rootDir . '/.env.example'), '.env.example has been removed so only one .env exists');
 
 $tempBase = sys_get_temp_dir() . '/tg_bot_test_' . bin2hex(random_bytes(4));
 mkdir($tempBase . '/sessions', 0750, true);

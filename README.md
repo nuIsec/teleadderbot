@@ -153,7 +153,7 @@ SQLite requires no external database server. The database file is stored private
 
 ## 10. Configuration of `.env`
 
-All application settings live in the single `.env` file at the project root:
+All application settings live in the `.env` file at the project root (created from `.env.example` if starting fresh):
 
 ```dotenv
 TELEGRAM_API_ID=YOUR_API_ID

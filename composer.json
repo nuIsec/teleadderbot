@@ -10,11 +10,8 @@
         "ext-mbstring": "*",
         "ext-openssl": "*",
         "ext-pdo": "*",
+        "ext-pdo_mysql": "*",
         "danog/madelineproto": "^8.0"
-    },
-    "suggest": {
-        "ext-pdo_sqlite": "Required when using SQLite storage",
-        "ext-pdo_mysql": "Required when using MySQL/MariaDB storage"
     },
     "require-dev": {
         "phpunit/phpunit": "^10.5"

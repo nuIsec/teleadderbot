@@ -286,10 +286,31 @@ function makeCallbackUpdate(int $userId, string $username, string $firstName, st
     ];
 }
 
-// 0. Single .env runtime configuration & .env.example template checks
-assertTrue(is_file($rootDir . '/.env'), 'Single .env file exists at project root');
+// 0. MySQL-only & .env configuration checks
+assertTrue(is_file($rootDir . '/.env'), '.env file exists at project root');
 assertTrue(is_file($rootDir . '/.env.example'), '.env.example template file exists at project root');
 assertTrue(!file_exists($rootDir . '/config.php'), 'config.php has been removed');
+
+$rootConfig = Config::fromEnvFile($rootDir . '/.env', $rootDir);
+assertTrue($rootConfig->getDatabaseDriver() === 'mysql', 'Project .env configures MySQL database driver exclusively');
+
+$dbHost = getenv('TEST_DB_HOST') ?: '127.0.0.1';
+$dbPort = (int) (getenv('TEST_DB_PORT') ?: '3306');
+$dbName = getenv('TEST_DB_NAME') ?: 'telegram_manager_bot_test';
+$dbUser = getenv('TEST_DB_USER') ?: 'tg_test_user';
+$dbPass = getenv('TEST_DB_PASS') ?: 'tg_test_pass';
+
+// Reset test MySQL database cleanly before running suite
+$adminPdo = new PDO(
+    sprintf('mysql:host=%s;port=%d;charset=utf8mb4', $dbHost, $dbPort),
+    $dbUser,
+    $dbPass,
+    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+);
+$safeDbName = preg_replace('/[^A-Za-z0-9_]/', '', $dbName) ?: 'telegram_manager_bot_test';
+$adminPdo->exec("DROP DATABASE IF EXISTS `{$safeDbName}`");
+$adminPdo->exec("CREATE DATABASE `{$safeDbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+$adminPdo = null;
 
 $tempBase = sys_get_temp_dir() . '/tg_bot_test_' . bin2hex(random_bytes(4));
 mkdir($tempBase . '/sessions', 0750, true);
@@ -298,7 +319,6 @@ mkdir($tempBase . '/exports', 0750, true);
 
 $testEnvPath = $tempBase . '/.env';
 file_put_contents($testEnvPath, <<<ENV
-# Test environment config
 TELEGRAM_API_ID=123456
 TELEGRAM_API_HASH=abcdef1234567890abcdef1234567890
 TELEGRAM_BOT_TOKEN=999999:TEST_BOT_TOKEN_SECRET_VALUE
@@ -313,10 +333,14 @@ MAX_ACCOUNTS_PER_USER=5
 SESSION_CHECK_INTERVAL=3600
 AUTH_FLOW_TTL=600
 REQUEST_TIMEOUT=10
-DB_DRIVER=sqlite
-DB_SQLITE_PATH={$tempBase}/test.sqlite
+DB_DRIVER=mysql
+DB_HOST={$dbHost}
+DB_PORT={$dbPort}
+DB_NAME={$safeDbName}
+DB_USER={$dbUser}
+DB_PASS={$dbPass}
+DB_CHARSET=utf8mb4
 STORAGE_BASE_PATH={$tempBase}
-STORAGE_DATABASE_PATH={$tempBase}
 STORAGE_SESSIONS_PATH={$tempBase}/sessions
 STORAGE_LOGS_PATH={$tempBase}/logs
 STORAGE_EXPORTS_PATH={$tempBase}/exports
@@ -440,11 +464,11 @@ $router->handleUpdate(makeMessageUpdate(2001, 'alice', 'Alice', 'Strong2FA#Pass'
 $acc2Done = $fakeBot->lastMessageFor(2001);
 assertTrue($acc2Done !== null && str_contains($acc2Done['text'], '+91*******210'), 'Account 2 with 2FA connected successfully');
 
-// Verify OTP and 2FA password are NOT stored anywhere in SQLite or logs
+// Verify OTP and 2FA password are NOT stored anywhere in MySQL or logs
 $dbDump = var_export($pdo->query('SELECT * FROM telegram_accounts')->fetchAll(), true)
     . var_export($pdo->query('SELECT * FROM activity_logs')->fetchAll(), true)
     . var_export($pdo->query('SELECT * FROM users')->fetchAll(), true);
-assertTrue(!str_contains($dbDump, 'Strong2FA#Pass') && !str_contains($dbDump, '12345'), 'Database contains zero verification codes or 2FA passwords');
+assertTrue(!str_contains($dbDump, 'Strong2FA#Pass') && !str_contains($dbDump, '12345'), 'MySQL database contains zero verification codes or 2FA passwords');
 
 // 8. Strict ownership isolation: User B (3001) cannot access User A (2001) accounts
 $fakeBot->channelMembers['@official_updates'][3001] = 'member';
@@ -509,10 +533,15 @@ $healthMsg = $fakeBot->lastMessageFor(1001);
 assertTrue(
     $healthMsg !== null
     && str_contains($healthMsg['text'], 'System Health')
+    && str_contains($healthMsg['text'], 'MYSQL')
     && !str_contains($healthMsg['text'], $tempBase)
     && !str_contains($healthMsg['text'], 'TEST_BOT_TOKEN_SECRET_VALUE'),
-    'System health hides internal paths, DB paths, and bot tokens'
+    'System health reports MYSQL and hides internal paths and bot tokens'
 );
+
+$router->handleUpdate(makeCallbackUpdate(1001, 'rootadmin', 'Root', 'admin:conn_notices'));
+$noticesMsg = $fakeBot->lastMessageFor(1001);
+assertTrue($noticesMsg !== null && str_contains($noticesMsg['text'], 'Account Connection Notifications'), 'Admin connection notices query executes cleanly on MySQL');
 
 $router->handleUpdate(makeCallbackUpdate(1001, 'rootadmin', 'Root', 'lang:set:zh'));
 $router->handleUpdate(makeMessageUpdate(1001, 'rootadmin', 'Root', '/admin'));
@@ -529,7 +558,16 @@ $router->handleUpdate(makeMessageUpdate(1001, 'rootadmin', 'Root', "System Updat
 $announceSentToAlice = $fakeBot->lastMessageFor(2001);
 assertTrue($announceSentToAlice !== null && str_contains($announceSentToAlice['text'], 'System Update'), 'Admin announcement delivered to active users');
 
-// Cleanup temp test artifacts
+// Cleanup temp test database and files
+$pdo = null;
+$cleanupPdo = new PDO(
+    sprintf('mysql:host=%s;port=%d;charset=utf8mb4', $dbHost, $dbPort),
+    $dbUser,
+    $dbPass,
+    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+);
+$cleanupPdo->exec("DROP DATABASE IF EXISTS `{$safeDbName}`");
+
 $it = new RecursiveIteratorIterator(
     new RecursiveDirectoryIterator($tempBase, RecursiveDirectoryIterator::SKIP_DOTS),
     RecursiveIteratorIterator::CHILD_FIRST

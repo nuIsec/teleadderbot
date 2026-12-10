@@ -1,8 +1,8 @@
-# Telegram Group & Account Manager Bot (PHP)
+# Telegram Group & Account Manager Bot (PHP + MySQL)
 
 ## 1. Project Introduction
 
-This project is a modular, production-structured **PHP Telegram Bot** inspired by the [Telegram-Members-Adder (Telegram Group Manager)](https://github.com/saifalisew1508/Telegram-Members-Adder.git) CLI utility. Instead of running Python scripts manually in a terminal, users and administrators interact through a complete Telegram Bot interface powered by inline keyboards, commands, persistent database storage, multi-language support, and official Telegram authorization.
+This project is a modular, production-structured **PHP Telegram Bot** inspired by the [Telegram-Members-Adder (Telegram Group Manager)](https://github.com/saifalisew1508/Telegram-Members-Adder.git) CLI utility. Instead of running Python scripts manually in a terminal, users and administrators interact through a complete Telegram Bot interface powered by inline keyboards, commands, MySQL persistent storage, multi-language support, and official Telegram authorization.
 
 All user-facing and administrator-facing operations run directly inside Telegram—there are no web dashboards or browser interfaces.
 
@@ -16,7 +16,7 @@ All user-facing and administrator-facing operations run directly inside Telegram
   - **Arabic (`ar` / العربية)**
   - **Russian (`ru` / Русский)**
   - **Chinese (`zh` / 中文)**
-- Users and administrators can switch languages anytime via the **Language** inline button or `/lang` command, with per-user persistence in the database.
+- Users and administrators can switch languages anytime via the **Language** inline button or `/lang` command, with per-user persistence in MySQL.
 
 ### User Features
 - **Interactive Telegram Bot Menu** (`/start`, `/menu`, `/accounts`, `/groups`, `/info`, `/lang`, `/help`, `/cancel`) with inline keyboards.
@@ -34,7 +34,7 @@ All user-facing and administrator-facing operations run directly inside Telegram
 ### Administrator Features (In-Bot Dashboard via `/admin`)
 - **Admin Identification by Telegram User ID** with strict server-side authorization checks on every admin command and callback.
 - **Application Statistics**: Total registered users, active users (30 days), blocked users, connected account counts by status, and mandatory channels count.
-- **System Health**: Database connectivity, PHP version, required extensions, and configuration readiness (without exposing internal paths or credentials).
+- **System Health**: MySQL connectivity, PHP version, required extensions, and configuration readiness (without exposing internal paths or credentials).
 - **User Management**: View registered users, block users by ID (with optional reason), and unblock users.
 - **Account & Activity Monitoring**: View connected accounts (masked phone numbers), recent user activities, and account connection notifications.
 - **New Account Alerts**: Automatic admin notification containing only User ID, Username, Masked Phone (`+20*******123`), Connection Status, and Timestamp.
@@ -47,8 +47,8 @@ All user-facing and administrator-facing operations run directly inside Telegram
 
 - **PHP** 8.1 or higher (PHP 8.2+ recommended)
 - **Composer** 2.x (for installing `danog/madelineproto`)
+- **MySQL 8.0+** or **MariaDB 10.5+**
 - **HTTPS Web Server** (Apache or Nginx with PHP-FPM) for Telegram Webhooks, or CLI access for long polling (`cli/poll.php`)
-- **Database**: SQLite 3 (default, zero-setup) or MySQL 8.0+ / MariaDB 10.5+
 - **Telegram Credentials**:
   - `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from [https://my.telegram.org](https://my.telegram.org)
   - Telegram Bot Token from [@BotFather](https://t.me/BotFather)
@@ -72,7 +72,7 @@ php -v
 Ensure the following PHP extensions are installed and enabled:
 
 - `pdo`
-- `pdo_sqlite` (if using SQLite) or `pdo_mysql` (if using MySQL/MariaDB)
+- `pdo_mysql`
 - `curl`
 - `openssl`
 - `json`
@@ -87,7 +87,7 @@ php -m
 On Ubuntu/Debian, install PHP 8.2 and required extensions with:
 ```bash
 sudo apt update
-sudo apt install -y php8.2 php8.2-cli php8.2-fpm php8.2-sqlite3 php8.2-mysql php8.2-curl php8.2-mbstring php8.2-xml php8.2-gmp php8.2-bcmath unzip
+sudo apt install -y php8.2 php8.2-cli php8.2-fpm php8.2-mysql php8.2-curl php8.2-mbstring php8.2-xml php8.2-gmp php8.2-bcmath unzip
 ```
 
 ---
@@ -106,20 +106,16 @@ composer install
 
 ---
 
-## 7. Database Setup
+## 7. Database Setup (MySQL / MariaDB)
 
-### Option A: SQLite (Default)
-SQLite requires no external database server. The database file is stored privately at `storage/database/bot.sqlite` (configured via `DB_SQLITE_PATH` in `.env` and protected from web access by `.htaccess`).
-
-### Option B: MySQL / MariaDB
-1. Create a database and dedicated user:
+1. Create a MySQL database and dedicated least-privilege user:
    ```sql
    CREATE DATABASE telegram_manager_bot CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    CREATE USER 'tg_bot_user'@'127.0.0.1' IDENTIFIED BY 'STRONG_RANDOM_PASSWORD';
    GRANT ALL PRIVILEGES ON telegram_manager_bot.* TO 'tg_bot_user'@'127.0.0.1';
    FLUSH PRIVILEGES;
    ```
-2. Update `.env` (`DB_DRIVER=mysql`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`).
+2. Configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASS` in `.env`.
 
 ---
 
@@ -163,8 +159,13 @@ TELEGRAM_WEBHOOK_SECRET=CHANGE_THIS_WEBHOOK_SECRET
 ADMIN_TELEGRAM_IDS=123456789
 APP_ENCRYPTION_KEY=CHANGE_THIS_32_BYTE_RANDOM_ENCRYPTION_KEY_HEX
 DEFAULT_LANGUAGE=en
-DB_DRIVER=sqlite
-DB_SQLITE_PATH=storage/database/bot.sqlite
+DB_DRIVER=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=telegram_manager_bot
+DB_USER=YOUR_DB_USER
+DB_PASS=YOUR_DB_PASS
+DB_CHARSET=utf8mb4
 ```
 
 Generate a strong 64-character hex encryption key and webhook secret:
@@ -241,12 +242,12 @@ chmod -R 750 storage
 
 ## 13. Database Initialization
 
-Run the database initializer script from the project root:
+After creating your MySQL database and configuring `.env`, run the database initializer script from the project root:
 ```bash
 php cli/init_db.php
 ```
 
-This creates all tables idempotently (`users`, `telegram_accounts`, `mandatory_channels`, `subscription_checks`, `bot_settings`, `announcements`, `activity_logs`, `account_notifications`) and seeds default `bot_settings`.
+This creates all InnoDB tables idempotently (`users`, `telegram_accounts`, `mandatory_channels`, `subscription_checks`, `bot_settings`, `announcements`, `activity_logs`, `account_notifications`) and seeds default `bot_settings`.
 
 ---
 
@@ -268,6 +269,7 @@ Schedule `cli/monitor.php` via `crontab -e` to monitor connected session health 
 ```
 
 ### Running the Automated Test Suite
+With MySQL running and test credentials set (defaults: `TEST_DB_HOST=127.0.0.1`, `TEST_DB_PORT=3306`, `TEST_DB_NAME=telegram_manager_bot_test`, `TEST_DB_USER=tg_test_user`, `TEST_DB_PASS=tg_test_pass`):
 ```bash
 php tests/run_tests.php
 ```
@@ -298,14 +300,14 @@ php tests/run_tests.php
 - **Webhook returns 403 Forbidden**: Verify that `TELEGRAM_WEBHOOK_SECRET` in `.env` matches the secret registered via `php cli/set_webhook.php set <url>`.
 - **Mandatory subscription always reports not subscribed**: Confirm the bot is an administrator in the target channel and the channel identifier (`@username` or `-100...`) is correct.
 - **MTProto login reports library or API missing**: Run `composer install` and verify valid `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` values are set in `.env`.
-- **SQLite write errors**: Ensure `storage/database/` and `storage/logs/` are writable by the PHP-FPM / web server user (`chmod -R 750 storage`).
+- **MySQL connection errors**: Verify `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, that `pdo_mysql` is installed, and that the MySQL service is running.
 
 ---
 
 ## 18. Security Recommendations
 
-1. **Protect `.env` and `storage/`**: Never expose `.env`, `storage/database/`, or `storage/sessions/` over HTTP.
+1. **Protect `.env` and `storage/`**: Never expose `.env`, `storage/sessions/`, or `storage/logs/` over HTTP.
 2. **Use a Strong Encryption Key & Webhook Secret**: Always replace placeholder values for `APP_ENCRYPTION_KEY` and `TELEGRAM_WEBHOOK_SECRET` before going live.
 3. **Never Disable 2FA**: The bot natively supports Telegram Two-Factor Authentication; verification codes and 2FA passwords are processed strictly in memory during official login and are never saved, logged, or sent to administrators.
 4. **Keep `APP_DEBUG` Disabled**: Keep `APP_DEBUG=false` in `.env` so internal file paths and stack traces are never returned to users.
-5. **Rotate Logs & Restrict Backups**: Regularly back up `storage/database/` and `storage/sessions/` to encrypted private storage, and never commit live secrets or sessions to Git.
+5. **Rotate Logs & Restrict Backups**: Regularly back up your MySQL database and `storage/sessions/` to encrypted private storage, and never commit live secrets or sessions to Git.

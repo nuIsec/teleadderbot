@@ -6,7 +6,7 @@ namespace App\Database;
 use PDO;
 
 /**
- * Initializes and migrates database tables idempotently.
+ * Initializes and migrates MySQL database tables idempotently.
  */
 final class Migrator
 {
@@ -23,10 +23,11 @@ final class Migrator
 
     public function migrate(): void
     {
-        $schemaFile = $this->driver === 'mysql'
-            ? $this->schemaDir . '/schema.mysql.sql'
-            : $this->schemaDir . '/schema.sql';
+        if ($this->driver !== 'mysql') {
+            throw new \RuntimeException('Only MySQL database driver is supported.');
+        }
 
+        $schemaFile = $this->schemaDir . '/schema.sql';
         if (!is_file($schemaFile)) {
             throw new \RuntimeException('Database schema file could not be located.');
         }
@@ -49,17 +50,6 @@ final class Migrator
 
     private function ensureUserLanguageColumn(): void
     {
-        if ($this->driver === 'sqlite') {
-            $cols = $this->pdo->query('PRAGMA table_info(users)')->fetchAll();
-            foreach ($cols as $col) {
-                if (($col['name'] ?? '') === 'language') {
-                    return;
-                }
-            }
-            $this->pdo->exec("ALTER TABLE users ADD COLUMN language TEXT NOT NULL DEFAULT 'en'");
-            return;
-        }
-
         $stmt = $this->pdo->query("SHOW COLUMNS FROM users LIKE 'language'");
         if ($stmt && $stmt->fetch() === false) {
             $this->pdo->exec("ALTER TABLE users ADD COLUMN language VARCHAR(8) NOT NULL DEFAULT 'en' AFTER role");
@@ -100,7 +90,6 @@ final class Migrator
      */
     private function splitSqlStatements(string $sql): array
     {
-        // Remove full-line SQL comments
         $lines = preg_split('/\R/', $sql) ?: [];
         $cleaned = [];
         foreach ($lines as $line) {

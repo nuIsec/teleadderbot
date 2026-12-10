@@ -4,8 +4,8 @@ declare(strict_types=1);
 namespace App\Config;
 
 /**
- * Immutable configuration wrapper loaded from the project's single .env file.
- * Safeguards sensitive credentials and resolves relative storage paths safely.
+ * Immutable configuration wrapper loaded from the project's .env file.
+ * Configured for MySQL database storage and safeguards sensitive credentials.
  */
 final class Config
 {
@@ -31,9 +31,6 @@ final class Config
 
         $resolvePath = static function (string $rawPath, string $fallbackRelative) use ($root): string {
             $path = trim($rawPath) !== '' ? trim($rawPath) : $fallbackRelative;
-            if ($path === ':memory:') {
-                return ':memory:';
-            }
             if (str_starts_with($path, '/') || preg_match('/^[A-Za-z]:[\\\\\\/]/', $path)) {
                 return $path;
             }
@@ -72,8 +69,7 @@ final class Config
             ],
             'admins' => $adminIds,
             'database' => [
-                'driver' => strtolower($get('DB_DRIVER', 'sqlite')),
-                'sqlite_path' => $resolvePath($get('DB_SQLITE_PATH', ''), 'storage/database/bot.sqlite'),
+                'driver' => strtolower($get('DB_DRIVER', 'mysql')),
                 'mysql' => [
                     'host' => $get('DB_HOST', '127.0.0.1'),
                     'port' => (int) $get('DB_PORT', '3306'),
@@ -85,7 +81,6 @@ final class Config
             ],
             'storage' => [
                 'base_path' => $resolvePath($get('STORAGE_BASE_PATH', ''), 'storage'),
-                'database_path' => $resolvePath($get('STORAGE_DATABASE_PATH', ''), 'storage/database'),
                 'sessions_path' => $resolvePath($get('STORAGE_SESSIONS_PATH', ''), 'storage/sessions'),
                 'logs_path' => $resolvePath($get('STORAGE_LOGS_PATH', ''), 'storage/logs'),
                 'exports_path' => $resolvePath($get('STORAGE_EXPORTS_PATH', ''), 'storage/exports'),
@@ -209,12 +204,7 @@ final class Config
 
     public function getDatabaseDriver(): string
     {
-        return strtolower((string) ($this->data['database']['driver'] ?? 'sqlite'));
-    }
-
-    public function getSqlitePath(): string
-    {
-        return (string) ($this->data['database']['sqlite_path'] ?? '');
+        return strtolower((string) ($this->data['database']['driver'] ?? 'mysql'));
     }
 
     public function getMysqlConfig(): array

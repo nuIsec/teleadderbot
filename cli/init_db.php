@@ -12,11 +12,11 @@ $app = createAppContainer(['autoMigrate' => true]);
 /** @var \App\Config\Config $config */
 $config = $app['config'];
 
-foreach (['database_path', 'sessions_path', 'logs_path', 'exports_path'] as $dirKey) {
+foreach (['sessions_path', 'logs_path', 'exports_path'] as $dirKey) {
     $dir = $config->getStoragePath($dirKey);
     if ($dir !== '' && !is_dir($dir)) {
         mkdir($dir, 0750, true);
     }
 }
 
-fwrite(STDOUT, "Database initialized successfully (driver: " . strtoupper($config->getDatabaseDriver()) . ").\n");
+fwrite(STDOUT, "MySQL database initialized successfully.\n");

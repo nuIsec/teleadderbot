@@ -87,12 +87,12 @@ final class LogRepository
     public function listRecentConnectionNotificationsForAdmin(int $limit = 15): array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT n.id, n.user_telegram_id, u.username, n.type, n.message, n.created_at
+            "SELECT n.id, n.user_telegram_id, u.username, n.type, n.message, n.created_at
              FROM account_notifications n
              LEFT JOIN users u ON u.telegram_id = n.user_telegram_id
-             WHERE n.type IN ("connected", "reauth_required", "disconnected")
+             WHERE n.type IN ('connected', 'reauth_required', 'disconnected')
              ORDER BY n.id DESC
-             LIMIT :limit'
+             LIMIT :limit"
         );
         $stmt->bindValue(':limit', max(1, $limit), PDO::PARAM_INT);
         $stmt->execute();

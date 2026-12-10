@@ -3,45 +3,71 @@ declare(strict_types=1);
 
 namespace App\Telegram;
 
+use App\I18n\Translator;
+
 /**
- * Builds inline keyboards for user menus, account management, group tools, and admin panels.
+ * Builds localized inline keyboards for user menus, language picker,
+ * account management, group tools, and admin panels.
  */
 final class KeyboardBuilder
 {
-    public static function mainMenu(bool $isAdmin, int $unreadNotifications = 0): array
+    public static function mainMenu(Translator $t, string $lang, bool $isAdmin, int $unreadNotifications = 0): array
     {
         $notifLabel = $unreadNotifications > 0
-            ? sprintf('Notifications (%d)', $unreadNotifications)
-            : 'Notifications';
+            ? $t->t($lang, 'btn_notifications_unread', ['count' => $unreadNotifications])
+            : $t->t($lang, 'btn_notifications');
 
         $rows = [
             [
-                ['text' => 'Manage Accounts', 'callback_data' => 'menu:accounts'],
-                ['text' => 'Add Account', 'callback_data' => 'acc:add'],
+                ['text' => $t->t($lang, 'btn_manage_accounts'), 'callback_data' => 'menu:accounts'],
+                ['text' => $t->t($lang, 'btn_add_account'), 'callback_data' => 'acc:add'],
             ],
             [
-                ['text' => 'Group Manager', 'callback_data' => 'menu:groups'],
+                ['text' => $t->t($lang, 'btn_group_manager'), 'callback_data' => 'menu:groups'],
                 ['text' => $notifLabel, 'callback_data' => 'menu:notifications'],
             ],
             [
-                ['text' => 'My Info', 'callback_data' => 'menu:info'],
-                ['text' => 'Verify Subscription', 'callback_data' => 'sub:verify'],
+                ['text' => $t->t($lang, 'btn_my_info'), 'callback_data' => 'menu:info'],
+                ['text' => $t->t($lang, 'btn_verify_subscription'), 'callback_data' => 'sub:verify'],
             ],
             [
-                ['text' => 'Help & Instructions', 'callback_data' => 'menu:help'],
+                ['text' => $t->t($lang, 'btn_help'), 'callback_data' => 'menu:help'],
+                ['text' => $t->t($lang, 'btn_language', ['lang_name' => $t->getLanguageName($lang)]), 'callback_data' => 'menu:lang'],
             ],
         ];
 
         if ($isAdmin) {
             $rows[] = [
-                ['text' => 'Admin Dashboard', 'callback_data' => 'admin:home'],
+                ['text' => $t->t($lang, 'btn_admin_dashboard'), 'callback_data' => 'admin:home'],
             ];
         }
 
         return ['inline_keyboard' => $rows];
     }
 
-    public static function subscriptionPrompt(array $channels): array
+    public static function languageMenu(Translator $t, string $currentLang, string $returnCallback = 'menu:home'): array
+    {
+        $normalized = Translator::normalizeLanguage($currentLang);
+        $mark = static fn(string $code, string $label): string => $normalized === $code ? '• ' . $label : $label;
+
+        return [
+            'inline_keyboard' => [
+                [
+                    ['text' => $mark('en', 'English'), 'callback_data' => 'lang:set:en'],
+                    ['text' => $mark('ar', 'العربية'), 'callback_data' => 'lang:set:ar'],
+                ],
+                [
+                    ['text' => $mark('ru', 'Русский'), 'callback_data' => 'lang:set:ru'],
+                    ['text' => $mark('zh', '中文'), 'callback_data' => 'lang:set:zh'],
+                ],
+                [
+                    ['text' => $t->t($normalized, 'btn_back_main'), 'callback_data' => $returnCallback],
+                ],
+            ],
+        ];
+    }
+
+    public static function subscriptionPrompt(Translator $t, string $lang, array $channels): array
     {
         $rows = [];
         foreach ($channels as $channel) {
@@ -55,29 +81,32 @@ final class KeyboardBuilder
             }
             if ($url !== '') {
                 $rows[] = [
-                    ['text' => 'Join ' . $title, 'url' => $url],
+                    ['text' => $t->t($lang, 'btn_join_channel', ['title' => $title]), 'url' => $url],
                 ];
             }
         }
 
         $rows[] = [
-            ['text' => 'Verify Subscription', 'callback_data' => 'sub:verify'],
+            ['text' => $t->t($lang, 'btn_verify_subscription'), 'callback_data' => 'sub:verify'],
+        ];
+        $rows[] = [
+            ['text' => $t->t($lang, 'btn_language', ['lang_name' => $t->getLanguageName($lang)]), 'callback_data' => 'menu:lang'],
         ];
 
         return ['inline_keyboard' => $rows];
     }
 
-    public static function accountsMenu(array $accounts): array
+    public static function accountsMenu(Translator $t, string $lang, array $accounts): array
     {
         $rows = [];
         foreach ($accounts as $acc) {
             $id = (int) $acc['id'];
             $masked = (string) $acc['phone_masked'];
             $status = match ($acc['status'] ?? 'unknown') {
-                'authorized' => 'Connected',
-                'reauth_required' => 'Reauth Needed',
-                'disconnected' => 'Disconnected',
-                default => 'Error',
+                'authorized' => $t->t($lang, 'status_authorized'),
+                'reauth_required' => $t->t($lang, 'status_reauth_required'),
+                'disconnected' => $t->t($lang, 'status_disconnected'),
+                default => $t->t($lang, 'status_error'),
             };
             $rows[] = [
                 ['text' => "{$masked} ({$status})", 'callback_data' => "acc:view:{$id}"],
@@ -85,55 +114,55 @@ final class KeyboardBuilder
         }
 
         $rows[] = [
-            ['text' => 'Add New Account', 'callback_data' => 'acc:add'],
-            ['text' => 'Check All Statuses', 'callback_data' => 'acc:check_all'],
+            ['text' => $t->t($lang, 'btn_add_new_account'), 'callback_data' => 'acc:add'],
+            ['text' => $t->t($lang, 'btn_check_all_statuses'), 'callback_data' => 'acc:check_all'],
         ];
         $rows[] = [
-            ['text' => 'Back to Main Menu', 'callback_data' => 'menu:home'],
+            ['text' => $t->t($lang, 'btn_back_main'), 'callback_data' => 'menu:home'],
         ];
 
         return ['inline_keyboard' => $rows];
     }
 
-    public static function accountDetail(int $accountId, string $status): array
+    public static function accountDetail(Translator $t, string $lang, int $accountId, string $status): array
     {
         $rows = [
             [
-                ['text' => 'Check Connection', 'callback_data' => "acc:check:{$accountId}"],
-                ['text' => 'Group Manager', 'callback_data' => "grp:select_acc:{$accountId}"],
+                ['text' => $t->t($lang, 'btn_check_connection'), 'callback_data' => "acc:check:{$accountId}"],
+                ['text' => $t->t($lang, 'btn_group_manager'), 'callback_data' => "grp:select_acc:{$accountId}"],
             ],
         ];
 
         if ($status !== 'authorized') {
             $rows[] = [
-                ['text' => 'Reconnect Account', 'callback_data' => "acc:reconnect:{$accountId}"],
+                ['text' => $t->t($lang, 'btn_reconnect_account'), 'callback_data' => "acc:reconnect:{$accountId}"],
             ];
         }
 
         $rows[] = [
-            ['text' => 'Remove Account', 'callback_data' => "acc:remove_confirm:{$accountId}"],
+            ['text' => $t->t($lang, 'btn_remove_account'), 'callback_data' => "acc:remove_confirm:{$accountId}"],
         ];
         $rows[] = [
-            ['text' => 'Back to Accounts', 'callback_data' => 'menu:accounts'],
-            ['text' => 'Main Menu', 'callback_data' => 'menu:home'],
+            ['text' => $t->t($lang, 'btn_back_accounts'), 'callback_data' => 'menu:accounts'],
+            ['text' => $t->t($lang, 'btn_main_menu'), 'callback_data' => 'menu:home'],
         ];
 
         return ['inline_keyboard' => $rows];
     }
 
-    public static function confirmAccountRemoval(int $accountId): array
+    public static function confirmAccountRemoval(Translator $t, string $lang, int $accountId): array
     {
         return [
             'inline_keyboard' => [
                 [
-                    ['text' => 'Confirm Disconnect & Remove', 'callback_data' => "acc:remove:{$accountId}"],
-                    ['text' => 'Cancel', 'callback_data' => "acc:view:{$accountId}"],
+                    ['text' => $t->t($lang, 'btn_confirm_remove_account'), 'callback_data' => "acc:remove:{$accountId}"],
+                    ['text' => $t->t($lang, 'btn_cancel'), 'callback_data' => "acc:view:{$accountId}"],
                 ],
             ],
         ];
     }
 
-    public static function groupSelectAccount(array $authorizedAccounts): array
+    public static function groupSelectAccount(Translator $t, string $lang, array $authorizedAccounts): array
     {
         $rows = [];
         foreach ($authorizedAccounts as $acc) {
@@ -147,102 +176,102 @@ final class KeyboardBuilder
             ];
         }
         $rows[] = [
-            ['text' => 'Back to Main Menu', 'callback_data' => 'menu:home'],
+            ['text' => $t->t($lang, 'btn_back_main'), 'callback_data' => 'menu:home'],
         ];
         return ['inline_keyboard' => $rows];
     }
 
-    public static function groupActionsMenu(int $accountId): array
+    public static function groupActionsMenu(Translator $t, string $lang, int $accountId): array
     {
         return [
             'inline_keyboard' => [
                 [
-                    ['text' => '1. Send Group Announcement', 'callback_data' => "grp:op:announce:{$accountId}"],
+                    ['text' => $t->t($lang, 'btn_grp_announce'), 'callback_data' => "grp:op:announce:{$accountId}"],
                 ],
                 [
-                    ['text' => '2. Ban One Member', 'callback_data' => "grp:op:ban:{$accountId}"],
-                    ['text' => '3. Unban One Member', 'callback_data' => "grp:op:unban:{$accountId}"],
+                    ['text' => $t->t($lang, 'btn_grp_ban'), 'callback_data' => "grp:op:ban:{$accountId}"],
+                    ['text' => $t->t($lang, 'btn_grp_unban'), 'callback_data' => "grp:op:unban:{$accountId}"],
                 ],
                 [
-                    ['text' => '4. Export Group Admins', 'callback_data' => "grp:op:export_admins:{$accountId}"],
+                    ['text' => $t->t($lang, 'btn_grp_export_admins'), 'callback_data' => "grp:op:export_admins:{$accountId}"],
                 ],
                 [
-                    ['text' => '5. Create Invite Link', 'callback_data' => "grp:op:invite:{$accountId}"],
+                    ['text' => $t->t($lang, 'btn_grp_invite'), 'callback_data' => "grp:op:invite:{$accountId}"],
                 ],
                 [
-                    ['text' => 'Switch Account', 'callback_data' => 'menu:groups'],
-                    ['text' => 'Main Menu', 'callback_data' => 'menu:home'],
+                    ['text' => $t->t($lang, 'btn_switch_account'), 'callback_data' => 'menu:groups'],
+                    ['text' => $t->t($lang, 'btn_main_menu'), 'callback_data' => 'menu:home'],
                 ],
             ],
         ];
     }
 
-    public static function confirmGroupOperation(): array
+    public static function confirmGroupOperation(Translator $t, string $lang): array
     {
         return [
             'inline_keyboard' => [
                 [
-                    ['text' => 'CONFIRM Action', 'callback_data' => 'grp:confirm'],
-                    ['text' => 'Cancel', 'callback_data' => 'grp:cancel'],
+                    ['text' => $t->t($lang, 'btn_confirm'), 'callback_data' => 'grp:confirm'],
+                    ['text' => $t->t($lang, 'btn_cancel'), 'callback_data' => 'grp:cancel'],
                 ],
             ],
         ];
     }
 
-    public static function cancelFlow(string $returnCallback = 'menu:home'): array
+    public static function cancelFlow(Translator $t, string $lang, string $returnCallback = 'menu:home'): array
     {
         return [
             'inline_keyboard' => [
                 [
-                    ['text' => 'Cancel', 'callback_data' => $returnCallback],
+                    ['text' => $t->t($lang, 'btn_cancel'), 'callback_data' => $returnCallback],
                 ],
             ],
         ];
     }
 
-    public static function backToMain(): array
+    public static function backToMain(Translator $t, string $lang): array
     {
         return [
             'inline_keyboard' => [
                 [
-                    ['text' => 'Back to Main Menu', 'callback_data' => 'menu:home'],
+                    ['text' => $t->t($lang, 'btn_back_main'), 'callback_data' => 'menu:home'],
                 ],
             ],
         ];
     }
 
-    public static function adminMenu(): array
+    public static function adminMenu(Translator $t, string $lang): array
     {
         return [
             'inline_keyboard' => [
                 [
-                    ['text' => 'Statistics & Health', 'callback_data' => 'admin:stats'],
-                    ['text' => 'System Health', 'callback_data' => 'admin:health'],
+                    ['text' => $t->t($lang, 'btn_admin_stats'), 'callback_data' => 'admin:stats'],
+                    ['text' => $t->t($lang, 'btn_admin_health'), 'callback_data' => 'admin:health'],
                 ],
                 [
-                    ['text' => 'Users List', 'callback_data' => 'admin:users'],
-                    ['text' => 'Block / Unblock User', 'callback_data' => 'admin:user_block_menu'],
+                    ['text' => $t->t($lang, 'btn_admin_users'), 'callback_data' => 'admin:users'],
+                    ['text' => $t->t($lang, 'btn_admin_block_menu'), 'callback_data' => 'admin:user_block_menu'],
                 ],
                 [
-                    ['text' => 'Connected Accounts', 'callback_data' => 'admin:accounts'],
-                    ['text' => 'Connection Notices', 'callback_data' => 'admin:conn_notices'],
+                    ['text' => $t->t($lang, 'btn_admin_accounts'), 'callback_data' => 'admin:accounts'],
+                    ['text' => $t->t($lang, 'btn_admin_conn_notices'), 'callback_data' => 'admin:conn_notices'],
                 ],
                 [
-                    ['text' => 'Recent Activities', 'callback_data' => 'admin:activities'],
-                    ['text' => 'Mandatory Channels', 'callback_data' => 'admin:channels'],
+                    ['text' => $t->t($lang, 'btn_admin_activities'), 'callback_data' => 'admin:activities'],
+                    ['text' => $t->t($lang, 'btn_admin_channels'), 'callback_data' => 'admin:channels'],
                 ],
                 [
-                    ['text' => 'Bot Settings', 'callback_data' => 'admin:settings'],
-                    ['text' => 'Send Announcement', 'callback_data' => 'admin:announce'],
+                    ['text' => $t->t($lang, 'btn_admin_settings'), 'callback_data' => 'admin:settings'],
+                    ['text' => $t->t($lang, 'btn_admin_announce'), 'callback_data' => 'admin:announce'],
                 ],
                 [
-                    ['text' => 'Main User Menu', 'callback_data' => 'menu:home'],
+                    ['text' => $t->t($lang, 'btn_admin_main_user'), 'callback_data' => 'menu:home'],
                 ],
             ],
         ];
     }
 
-    public static function adminChannelsMenu(array $channels): array
+    public static function adminChannelsMenu(Translator $t, string $lang, array $channels): array
     {
         $rows = [];
         foreach ($channels as $ch) {
@@ -250,19 +279,22 @@ final class KeyboardBuilder
             $title = (string) $ch['channel_title'];
             $ident = (string) $ch['channel_identifier'];
             $rows[] = [
-                ['text' => "Remove: {$title} ({$ident})", 'callback_data' => "admin:ch_remove:{$id}"],
+                [
+                    'text' => $t->t($lang, 'btn_admin_ch_remove', ['title' => $title, 'ident' => $ident]),
+                    'callback_data' => "admin:ch_remove:{$id}",
+                ],
             ];
         }
         $rows[] = [
-            ['text' => 'Add Mandatory Channel', 'callback_data' => 'admin:ch_add'],
+            ['text' => $t->t($lang, 'btn_admin_ch_add'), 'callback_data' => 'admin:ch_add'],
         ];
         $rows[] = [
-            ['text' => 'Back to Admin Dashboard', 'callback_data' => 'admin:home'],
+            ['text' => $t->t($lang, 'btn_admin_back'), 'callback_data' => 'admin:home'],
         ];
         return ['inline_keyboard' => $rows];
     }
 
-    public static function adminSettingsMenu(array $settings): array
+    public static function adminSettingsMenu(Translator $t, string $lang, array $settings): array
     {
         $maint = ($settings['maintenance_mode'] ?? '0') === '1' ? 'ON' : 'OFF';
         $reg = ($settings['allow_registrations'] ?? '1') === '1' ? 'ON' : 'OFF';
@@ -271,45 +303,45 @@ final class KeyboardBuilder
         return [
             'inline_keyboard' => [
                 [
-                    ['text' => "Maintenance Mode: {$maint}", 'callback_data' => 'admin:toggle:maintenance_mode'],
+                    ['text' => $t->t($lang, 'setting_maint', ['state' => $maint]), 'callback_data' => 'admin:toggle:maintenance_mode'],
                 ],
                 [
-                    ['text' => "New Account Connections: {$reg}", 'callback_data' => 'admin:toggle:allow_registrations'],
+                    ['text' => $t->t($lang, 'setting_reg', ['state' => $reg]), 'callback_data' => 'admin:toggle:allow_registrations'],
                 ],
                 [
-                    ['text' => "Admin Connect Alerts: {$notify}", 'callback_data' => 'admin:toggle:notify_admin_on_connect'],
+                    ['text' => $t->t($lang, 'setting_notify', ['state' => $notify]), 'callback_data' => 'admin:toggle:notify_admin_on_connect'],
                 ],
                 [
-                    ['text' => 'Set Max Accounts/User', 'callback_data' => 'admin:set_max_accounts'],
+                    ['text' => $t->t($lang, 'btn_admin_set_max_acc'), 'callback_data' => 'admin:set_max_accounts'],
                 ],
                 [
-                    ['text' => 'Back to Admin Dashboard', 'callback_data' => 'admin:home'],
-                ],
-            ],
-        ];
-    }
-
-    public static function adminBlockMenu(): array
-    {
-        return [
-            'inline_keyboard' => [
-                [
-                    ['text' => 'Block User by ID', 'callback_data' => 'admin:block_user'],
-                    ['text' => 'Unblock User by ID', 'callback_data' => 'admin:unblock_user'],
-                ],
-                [
-                    ['text' => 'Back to Admin Dashboard', 'callback_data' => 'admin:home'],
+                    ['text' => $t->t($lang, 'btn_admin_back'), 'callback_data' => 'admin:home'],
                 ],
             ],
         ];
     }
 
-    public static function backToAdmin(): array
+    public static function adminBlockMenu(Translator $t, string $lang): array
     {
         return [
             'inline_keyboard' => [
                 [
-                    ['text' => 'Back to Admin Dashboard', 'callback_data' => 'admin:home'],
+                    ['text' => $t->t($lang, 'btn_admin_block_user'), 'callback_data' => 'admin:block_user'],
+                    ['text' => $t->t($lang, 'btn_admin_unblock_user'), 'callback_data' => 'admin:unblock_user'],
+                ],
+                [
+                    ['text' => $t->t($lang, 'btn_admin_back'), 'callback_data' => 'admin:home'],
+                ],
+            ],
+        ];
+    }
+
+    public static function backToAdmin(Translator $t, string $lang): array
+    {
+        return [
+            'inline_keyboard' => [
+                [
+                    ['text' => $t->t($lang, 'btn_admin_back'), 'callback_data' => 'admin:home'],
                 ],
             ],
         ];

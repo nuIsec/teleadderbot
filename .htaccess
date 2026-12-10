@@ -4,10 +4,10 @@ Options -Indexes
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteRule ^(app|cli|database|storage|tests|vendor)/ - [F,L]
-    RewriteRule ^(config\.php|composer\.json|composer\.lock|\.env.*|README\.md)$ - [F,L]
+    RewriteRule ^(composer\.json|composer\.lock|\.env.*|README\.md)$ - [F,L]
 </IfModule>
 
-<FilesMatch "^(config\.php|composer\.(json|lock)|\.env.*)$">
+<FilesMatch "^(composer\.(json|lock)|\.env.*)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

@@ -43,7 +43,27 @@ final class Migrator
             }
         }
 
+        $this->ensureUserLanguageColumn();
         $this->seedDefaultSettings();
+    }
+
+    private function ensureUserLanguageColumn(): void
+    {
+        if ($this->driver === 'sqlite') {
+            $cols = $this->pdo->query('PRAGMA table_info(users)')->fetchAll();
+            foreach ($cols as $col) {
+                if (($col['name'] ?? '') === 'language') {
+                    return;
+                }
+            }
+            $this->pdo->exec("ALTER TABLE users ADD COLUMN language TEXT NOT NULL DEFAULT 'en'");
+            return;
+        }
+
+        $stmt = $this->pdo->query("SHOW COLUMNS FROM users LIKE 'language'");
+        if ($stmt && $stmt->fetch() === false) {
+            $this->pdo->exec("ALTER TABLE users ADD COLUMN language VARCHAR(8) NOT NULL DEFAULT 'en' AFTER role");
+        }
     }
 
     private function seedDefaultSettings(): void

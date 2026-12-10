@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Config\Config;
+use App\I18n\Translator;
 use App\Logging\Logger;
 use App\Repositories\AccountRepository;
 use App\Repositories\SettingsRepository;
@@ -26,6 +27,7 @@ final class AccountManagerService
     private MtprotoClientInterface $mtproto;
     private NotificationService $notifications;
     private Logger $logger;
+    private Translator $translator;
 
     public function __construct(
         Config $config,
@@ -35,7 +37,8 @@ final class AccountManagerService
         CryptoService $crypto,
         MtprotoClientInterface $mtproto,
         NotificationService $notifications,
-        Logger $logger
+        Logger $logger,
+        Translator $translator
     ) {
         $this->config = $config;
         $this->accounts = $accounts;
@@ -45,6 +48,7 @@ final class AccountManagerService
         $this->mtproto = $mtproto;
         $this->notifications = $notifications;
         $this->logger = $logger;
+        $this->translator = $translator;
     }
 
     public function getMaxAccountsLimit(): int
@@ -53,10 +57,10 @@ final class AccountManagerService
         return max(1, $configured);
     }
 
-    public function canAddAnotherAccount(int $userTelegramId, bool $isReconnect = false): array
+    public function canAddAnotherAccount(int $userTelegramId, bool $isReconnect = false, string $lang = 'en'): array
     {
         if ($this->settings->get('allow_registrations', '1') !== '1' && !$isReconnect) {
-            return ['allowed' => false, 'reason' => 'New account connections are currently paused by the administrator.'];
+            return ['allowed' => false, 'reason' => $this->translator->t($lang, 'err_registrations_paused')];
         }
 
         if ($isReconnect) {
@@ -68,25 +72,25 @@ final class AccountManagerService
         if ($count >= $limit) {
             return [
                 'allowed' => false,
-                'reason' => "You have reached the maximum limit of {$limit} connected accounts.",
+                'reason' => $this->translator->t($lang, 'err_max_accounts_reached', ['limit' => $limit]),
             ];
         }
 
         return ['allowed' => true, 'reason' => null];
     }
 
-    public function startPhoneLogin(int $userTelegramId, string $rawPhone, ?int $reconnectAccountId = null): array
+    public function startPhoneLogin(int $userTelegramId, string $rawPhone, ?int $reconnectAccountId = null, string $lang = 'en'): array
     {
         $phone = Validator::normalizePhone($rawPhone);
         if (!Validator::isValidPhone($phone)) {
             return [
                 'ok' => false,
-                'message' => 'Please enter a valid international phone number starting with + and country code (e.g., +201012345678).',
+                'message' => $this->translator->t($lang, 'err_invalid_phone'),
             ];
         }
 
         $isReconnect = $reconnectAccountId !== null;
-        $check = $this->canAddAnotherAccount($userTelegramId, $isReconnect);
+        $check = $this->canAddAnotherAccount($userTelegramId, $isReconnect, $lang);
         if (!$check['allowed']) {
             return ['ok' => false, 'message' => (string) $check['reason']];
         }
@@ -95,7 +99,7 @@ final class AccountManagerService
         if ($reconnectAccountId !== null) {
             $existing = $this->accounts->findOwnedById($reconnectAccountId, $userTelegramId);
             if ($existing === null) {
-                return ['ok' => false, 'message' => 'Account not found.'];
+                return ['ok' => false, 'message' => $this->translator->t($lang, 'account_not_found_short')];
             }
             $sessionRef = (string) $existing['session_ref'];
         }
@@ -137,24 +141,24 @@ final class AccountManagerService
         }
     }
 
-    public function startReconnect(int $userTelegramId, int $accountId): array
+    public function startReconnect(int $userTelegramId, int $accountId, string $lang = 'en'): array
     {
         $account = $this->accounts->findOwnedById($accountId, $userTelegramId);
         if ($account === null) {
-            return ['ok' => false, 'message' => 'Account not found or access denied.'];
+            return ['ok' => false, 'message' => $this->translator->t($lang, 'account_not_found')];
         }
 
         $phone = $this->accounts->decryptPhone($account);
-        return $this->startPhoneLogin($userTelegramId, $phone, $accountId);
+        return $this->startPhoneLogin($userTelegramId, $phone, $accountId, $lang);
     }
 
-    public function submitVerificationCode(int $userTelegramId, array $statePayload, string $rawCode): array
+    public function submitVerificationCode(int $userTelegramId, array $statePayload, string $rawCode, string $lang = 'en'): array
     {
         $code = Validator::normalizeVerificationCode($rawCode);
         if (!Validator::isValidVerificationCode($code)) {
             return [
                 'ok' => false,
-                'message' => 'Invalid verification code format. Please enter the numeric code sent by Telegram.',
+                'message' => $this->translator->t($lang, 'err_invalid_code'),
             ];
         }
 
@@ -164,13 +168,12 @@ final class AccountManagerService
 
         if ($phone === '' || $sessionRef === '') {
             $this->users->clearConversationState($userTelegramId);
-            return ['ok' => false, 'message' => 'Authentication session expired. Please start again.'];
+            return ['ok' => false, 'message' => $this->translator->t($lang, 'err_auth_expired')];
         }
 
         $sessionPath = $this->buildSessionPath($sessionRef);
 
         try {
-            // Note: $code is used in memory only and never stored or logged.
             $result = $this->mtproto->completeCodeLogin($sessionPath, $phone, $phoneCodeHash, $code);
 
             if (($result['status'] ?? '') === '2fa_required') {
@@ -202,10 +205,10 @@ final class AccountManagerService
         }
     }
 
-    public function submitTwoFactorPassword(int $userTelegramId, array $statePayload, string $password): array
+    public function submitTwoFactorPassword(int $userTelegramId, array $statePayload, string $password, string $lang = 'en'): array
     {
         if (trim($password) === '') {
-            return ['ok' => false, 'message' => 'Two-factor password cannot be empty.'];
+            return ['ok' => false, 'message' => $this->translator->t($lang, 'err_empty_2fa')];
         }
 
         $phone = (string) ($statePayload['phone'] ?? '');
@@ -213,13 +216,12 @@ final class AccountManagerService
 
         if ($phone === '' || $sessionRef === '') {
             $this->users->clearConversationState($userTelegramId);
-            return ['ok' => false, 'message' => 'Authentication session expired. Please start again.'];
+            return ['ok' => false, 'message' => $this->translator->t($lang, 'err_auth_expired')];
         }
 
         $sessionPath = $this->buildSessionPath($sessionRef);
 
         try {
-            // Password is verified directly via official MTProto 2FA and never saved, logged, or forwarded.
             $result = $this->mtproto->complete2faLogin($sessionPath, $password);
             $saved = $this->finalizeAccountRecord($userTelegramId, $phone, $sessionRef, $result);
             $this->users->clearConversationState($userTelegramId);
@@ -257,11 +259,11 @@ final class AccountManagerService
         return $this->accounts->findOwnedById($accountId, $userTelegramId);
     }
 
-    public function removeOwnedAccount(int $userTelegramId, int $accountId): array
+    public function removeOwnedAccount(int $userTelegramId, int $accountId, string $lang = 'en'): array
     {
         $account = $this->accounts->findOwnedById($accountId, $userTelegramId);
         if ($account === null) {
-            return ['ok' => false, 'message' => 'Account not found or access denied.'];
+            return ['ok' => false, 'message' => $this->translator->t($lang, 'account_not_found')];
         }
 
         $sessionPath = $this->buildSessionPath((string) $account['session_ref']);

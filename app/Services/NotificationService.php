@@ -4,8 +4,10 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Config\Config;
+use App\I18n\Translator;
 use App\Repositories\LogRepository;
 use App\Repositories\SettingsRepository;
+use App\Repositories\UserRepository;
 use App\Security\Validator;
 use App\Telegram\BotApiInterface;
 
@@ -19,17 +21,23 @@ final class NotificationService
     private BotApiInterface $botApi;
     private LogRepository $logs;
     private SettingsRepository $settings;
+    private UserRepository $users;
+    private Translator $translator;
 
     public function __construct(
         Config $config,
         BotApiInterface $botApi,
         LogRepository $logs,
-        SettingsRepository $settings
+        SettingsRepository $settings,
+        UserRepository $users,
+        Translator $translator
     ) {
         $this->config = $config;
         $this->botApi = $botApi;
         $this->logs = $logs;
         $this->settings = $settings;
+        $this->users = $users;
+        $this->translator = $translator;
     }
 
     public function notifyAccountConnected(
@@ -40,7 +48,6 @@ final class NotificationService
     ): void {
         $timestamp = gmdate('Y-m-d H:i:s') . ' UTC';
 
-        // Store user notification
         $this->logs->createNotification(
             $userTelegramId,
             $accountId,
@@ -56,17 +63,15 @@ final class NotificationService
             ? '@' . Validator::escapeHtml(ltrim(trim($username), '@'))
             : 'N/A';
 
-        $adminText = implode("\n", [
-            '<b>New Telegram Account Connected</b>',
-            '',
-            '<b>User ID:</b> <code>' . $userTelegramId . '</code>',
-            '<b>Username:</b> ' . $safeUsername,
-            '<b>Phone:</b> <code>' . Validator::escapeHtml($phoneMasked) . '</code>',
-            '<b>Status:</b> Successfully Connected',
-            '<b>Timestamp:</b> <code>' . Validator::escapeHtml($timestamp) . '</code>',
-        ]);
-
         foreach ($this->config->getAdminIds() as $adminId) {
+            $adminRow = $this->users->findByTelegramId($adminId);
+            $adminLang = Translator::normalizeLanguage($adminRow['language'] ?? $this->config->getDefaultLanguage());
+            $adminText = $this->translator->t($adminLang, 'notif_admin_connected', [
+                'user_id' => $userTelegramId,
+                'username' => $safeUsername,
+                'phone' => Validator::escapeHtml($phoneMasked),
+                'timestamp' => Validator::escapeHtml($timestamp),
+            ]);
             $this->botApi->sendMessage($adminId, $adminText);
         }
     }
@@ -80,13 +85,11 @@ final class NotificationService
         $msg = "Account {$phoneMasked} needs reauthentication ({$reason}). Open Manage Accounts to reconnect.";
         $this->logs->createNotification($userTelegramId, $accountId, 'reauth_required', $msg);
 
-        $text = implode("\n", [
-            '<b>Account Reauthentication Required</b>',
-            '',
-            '<b>Account:</b> <code>' . Validator::escapeHtml($phoneMasked) . '</code>',
-            '<b>Reason:</b> ' . Validator::escapeHtml($reason),
-            '',
-            'Please open <b>Manage Accounts</b> to reconnect your Telegram account.',
+        $userRow = $this->users->findByTelegramId($userTelegramId);
+        $userLang = Translator::normalizeLanguage($userRow['language'] ?? $this->config->getDefaultLanguage());
+        $text = $this->translator->t($userLang, 'notif_reauth_msg', [
+            'phone' => Validator::escapeHtml($phoneMasked),
+            'reason' => Validator::escapeHtml($reason),
         ]);
 
         $this->botApi->sendMessage($userTelegramId, $text);

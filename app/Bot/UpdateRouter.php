@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Bot;
 
 use App\Config\Config;
+use App\I18n\Translator;
 use App\Logging\Logger;
 use App\Repositories\SettingsRepository;
 use App\Repositories\UserRepository;
@@ -12,8 +13,8 @@ use App\Telegram\BotApiInterface;
 
 /**
  * Central Telegram Bot update dispatcher.
- * Enforces user registration, block checks, maintenance mode, mandatory channel
- * subscription gates, and safe exception isolation.
+ * Enforces user registration, language preference, block checks, maintenance mode,
+ * mandatory channel subscription gates, and safe exception isolation.
  */
 final class UpdateRouter
 {
@@ -25,6 +26,7 @@ final class UpdateRouter
     private UserHandler $userHandler;
     private AdminHandler $adminHandler;
     private Logger $logger;
+    private Translator $translator;
 
     public function __construct(
         Config $config,
@@ -34,7 +36,8 @@ final class UpdateRouter
         SubscriptionService $subscriptionService,
         UserHandler $userHandler,
         AdminHandler $adminHandler,
-        Logger $logger
+        Logger $logger,
+        Translator $translator
     ) {
         $this->config = $config;
         $this->botApi = $botApi;
@@ -44,6 +47,7 @@ final class UpdateRouter
         $this->userHandler = $userHandler;
         $this->adminHandler = $adminHandler;
         $this->logger = $logger;
+        $this->translator = $translator;
     }
 
     public function handleUpdate(array $update): void
@@ -83,15 +87,17 @@ final class UpdateRouter
         $data = trim((string) ($cb['data'] ?? ''));
 
         $user = $this->upsertUser($from);
+        $lang = Translator::normalizeLanguage($user['language'] ?? $this->config->getDefaultLanguage());
+
         if (!empty($user['is_blocked'])) {
-            $this->botApi->answerCallbackQuery($callbackId, 'Your access to this bot has been restricted.', true);
+            $this->botApi->answerCallbackQuery($callbackId, $this->translator->t($lang, 'user_blocked_cb'), true);
             return;
         }
 
         $isAdmin = $this->config->isAdmin($userId);
 
         if (!$isAdmin && $this->settings->get('maintenance_mode', '0') === '1') {
-            $this->botApi->answerCallbackQuery($callbackId, 'The bot is currently undergoing maintenance. Please try again later.', true);
+            $this->botApi->answerCallbackQuery($callbackId, $this->translator->t($lang, 'maintenance_cb'), true);
             return;
         }
 
@@ -100,12 +106,14 @@ final class UpdateRouter
             return;
         }
 
-        // Enforce mandatory channel subscription before regular features (except sub:verify itself)
-        if (!$isAdmin && $data !== 'sub:verify') {
+        // Allow language switching even before channel subscription is verified
+        $isLanguageCallback = ($data === 'menu:lang' || str_starts_with($data, 'lang:set:'));
+
+        if (!$isAdmin && $data !== 'sub:verify' && !$isLanguageCallback) {
             $subCheck = $this->subscriptionService->verifyUserSubscription($userId);
             if (!$subCheck['subscribed']) {
-                $this->botApi->answerCallbackQuery($callbackId, 'Please subscribe to all required channels first.', true);
-                $this->userHandler->showSubscriptionRequired($chatId, $subCheck['missing'], $messageId);
+                $this->botApi->answerCallbackQuery($callbackId, $this->translator->t($lang, 'sub_missing_toast'), true);
+                $this->userHandler->showSubscriptionRequired($chatId, $subCheck['missing'], $messageId, $lang);
                 return;
             }
         }
@@ -134,14 +142,16 @@ final class UpdateRouter
         }
 
         $user = $this->upsertUser($from);
+        $lang = Translator::normalizeLanguage($user['language'] ?? $this->config->getDefaultLanguage());
+
         if (!empty($user['is_blocked'])) {
-            $this->botApi->sendMessage($chatId, 'Your access to this bot has been restricted by an administrator.');
+            $this->botApi->sendMessage($chatId, $this->translator->t($lang, 'user_blocked_msg'));
             return;
         }
 
         $isAdmin = $this->config->isAdmin($userId);
         if (!$isAdmin && $this->settings->get('maintenance_mode', '0') === '1') {
-            $this->botApi->sendMessage($chatId, 'The bot is currently under maintenance. Please check back later.');
+            $this->botApi->sendMessage($chatId, $this->translator->t($lang, 'maintenance_msg'));
             return;
         }
 
@@ -151,12 +161,16 @@ final class UpdateRouter
             return;
         }
 
-        // Enforce mandatory channel subscription for non-admin users
+        if ($command === '/lang' || $command === '/language') {
+            $this->userHandler->showLanguageSelector($user, $chatId);
+            return;
+        }
+
         if (!$isAdmin) {
             $subCheck = $this->subscriptionService->verifyUserSubscription($userId);
             if (!$subCheck['subscribed']) {
                 $this->users->clearConversationState($userId);
-                $this->userHandler->showSubscriptionRequired($chatId, $subCheck['missing']);
+                $this->userHandler->showSubscriptionRequired($chatId, $subCheck['missing'], null, $lang);
                 return;
             }
         }
@@ -166,7 +180,6 @@ final class UpdateRouter
             return;
         }
 
-        // Handle active multi-step states
         if ($this->adminHandler->handleTextState($user, $chatId, $text)) {
             return;
         }
@@ -182,13 +195,16 @@ final class UpdateRouter
     {
         $userId = (int) $from['id'];
         $role = $this->config->isAdmin($userId) ? 'admin' : 'user';
+        // Default language is English ('en') per project configuration
+        $defaultLang = $this->config->getDefaultLanguage();
 
         return $this->users->upsertFromTelegram(
             $userId,
             isset($from['username']) ? (string) $from['username'] : null,
             isset($from['first_name']) ? (string) $from['first_name'] : null,
             isset($from['last_name']) ? (string) $from['last_name'] : null,
-            $role
+            $role,
+            $defaultLang
         );
     }
 

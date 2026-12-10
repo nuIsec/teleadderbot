@@ -2,7 +2,7 @@
 
 ## 1. Project Introduction
 
-This project is a modular, production-structured **PHP Telegram Bot** inspired by the [Telegram-Members-Adder (Telegram Group Manager)](https://github.com/saifalisew1508/Telegram-Members-Adder.git) CLI utility. Instead of running Python scripts manually in a terminal, users and administrators interact through a complete Telegram Bot interface powered by inline keyboards, commands, persistent database storage, and official Telegram authorization.
+This project is a modular, production-structured **PHP Telegram Bot** inspired by the [Telegram-Members-Adder (Telegram Group Manager)](https://github.com/saifalisew1508/Telegram-Members-Adder.git) CLI utility. Instead of running Python scripts manually in a terminal, users and administrators interact through a complete Telegram Bot interface powered by inline keyboards, commands, persistent database storage, multi-language support, and official Telegram authorization.
 
 All user-facing and administrator-facing operations run directly inside Telegram—there are no web dashboards or browser interfaces.
 
@@ -10,8 +10,16 @@ All user-facing and administrator-facing operations run directly inside Telegram
 
 ## 2. Features
 
+### Multi-Language Support
+- **4 Built-in Languages**:
+  - **English (`en`)** — Default
+  - **Arabic (`ar` / العربية)**
+  - **Russian (`ru` / Русский)**
+  - **Chinese (`zh` / 中文)**
+- Users and administrators can switch languages anytime via the **Language** inline button or `/lang` command, with per-user persistence in the database.
+
 ### User Features
-- **Interactive Telegram Bot Menu** (`/start`, `/menu`, `/accounts`, `/groups`, `/info`, `/help`, `/cancel`) with inline keyboards.
+- **Interactive Telegram Bot Menu** (`/start`, `/menu`, `/accounts`, `/groups`, `/info`, `/lang`, `/help`, `/cancel`) with inline keyboards.
 - **Multi-Account Management**: Connect, monitor, reconnect, and remove multiple authorized Telegram accounts independently per user.
 - **Official MTProto Authorization with Full 2FA Support**: Users authorize their own Telegram accounts through official Telegram login verification; Two-Factor Authentication (2FA) passwords are verified directly without asking users to disable 2FA and are never stored, logged, or forwarded.
 - **Group Manager Tools** (converted from the reference repository's `run.py` workflow, with explicit inline confirmation before every action):
@@ -101,7 +109,7 @@ composer install
 ## 7. Database Setup
 
 ### Option A: SQLite (Default)
-SQLite requires no external database server. The database file is stored privately at `storage/database/bot.sqlite` (protected from web access by `.htaccess`).
+SQLite requires no external database server. The database file is stored privately at `storage/database/bot.sqlite` (configured via `DB_SQLITE_PATH` in `.env` and protected from web access by `.htaccess`).
 
 ### Option B: MySQL / MariaDB
 1. Create a database and dedicated user:
@@ -111,7 +119,7 @@ SQLite requires no external database server. The database file is stored private
    GRANT ALL PRIVILEGES ON telegram_manager_bot.* TO 'tg_bot_user'@'127.0.0.1';
    FLUSH PRIVILEGES;
    ```
-2. Update `config.php` (or set `DB_DRIVER=mysql` and `DB_*` environment variables).
+2. Update `.env` (`DB_DRIVER=mysql`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`).
 
 ---
 
@@ -135,6 +143,7 @@ SQLite requires no external database server. The database file is stored private
    accounts - Manage connected Telegram accounts
    groups - Open Group Manager
    info - View your profile & subscription status
+   lang - Switch language (English, Arabic, Russian, Chinese)
    help - View help and instructions
    admin - Open Administrator Dashboard (admins only)
    cancel - Cancel the active operation
@@ -142,27 +151,26 @@ SQLite requires no external database server. The database file is stored private
 
 ---
 
-## 10. Configuration of `config.php`
+## 10. Configuration of `.env`
 
-Edit `config.php` (or supply environment variables matching `.env.example`):
+All application settings live in the single `.env` file at the project root:
 
-```php
-define('TELEGRAM_API_ID', getenv('TELEGRAM_API_ID') ?: 'YOUR_API_ID');
-define('TELEGRAM_API_HASH', getenv('TELEGRAM_API_HASH') ?: 'YOUR_API_HASH');
-define('TELEGRAM_BOT_TOKEN', getenv('TELEGRAM_BOT_TOKEN') ?: 'YOUR_BOT_TOKEN');
-define('TELEGRAM_WEBHOOK_SECRET', getenv('TELEGRAM_WEBHOOK_SECRET') ?: 'YOUR_RANDOM_WEBHOOK_SECRET');
+```dotenv
+TELEGRAM_API_ID=YOUR_API_ID
+TELEGRAM_API_HASH=YOUR_API_HASH
+TELEGRAM_BOT_TOKEN=YOUR_BOT_TOKEN
+TELEGRAM_WEBHOOK_SECRET=CHANGE_THIS_WEBHOOK_SECRET
+ADMIN_TELEGRAM_IDS=123456789
+APP_ENCRYPTION_KEY=CHANGE_THIS_32_BYTE_RANDOM_ENCRYPTION_KEY_HEX
+DEFAULT_LANGUAGE=en
+DB_DRIVER=sqlite
+DB_SQLITE_PATH=storage/database/bot.sqlite
 ```
 
-Also configure:
-1. **`admins`**: Array of numeric Telegram user IDs allowed to access `/admin`:
-   ```php
-   'admins' => [123456789],
-   ```
-2. **`app.encryption_key`**: Generate a strong 64-character hex key:
-   ```bash
-   php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
-   ```
-3. **`database`**: Choose `'sqlite'` (default path `storage/database/bot.sqlite`) or `'mysql'`.
+Generate a strong 64-character hex encryption key and webhook secret:
+```bash
+php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
+```
 
 ---
 
@@ -170,7 +178,7 @@ Also configure:
 
 Telegram requires an **HTTPS** URL with a valid SSL certificate for webhooks.
 
-Register the webhook using the built-in CLI tool (this automatically attaches `TELEGRAM_WEBHOOK_SECRET` as `secret_token`):
+Register the webhook using the built-in CLI tool (this automatically attaches `TELEGRAM_WEBHOOK_SECRET` from `.env` as `secret_token`):
 ```bash
 php cli/set_webhook.php set https://your-domain.com/webhook.php
 ```
@@ -190,7 +198,7 @@ php cli/set_webhook.php delete
 ## 12. Hosting Setup
 
 ### Directory Protection
-Only `webhook.php` should be reachable over HTTP. All internal files (`config.php`, `app/`, `database/`, `cli/`, `storage/`, `tests/`, `vendor/`) must be denied from web access.
+Only `webhook.php` should be reachable over HTTP. All internal files (`.env`, `app/`, `database/`, `cli/`, `storage/`, `tests/`, `vendor/`) must be denied from web access.
 
 - **Apache**: Root `.htaccess` and `storage/.htaccess` are already included. Ensure `AllowOverride All` and `mod_rewrite` are enabled.
 - **Nginx**: Add a location block denying internal paths:
@@ -205,7 +213,7 @@ Only `webhook.php` should be reachable over HTTP. All internal files (`config.ph
           return 403;
       }
 
-      location ~ ^/(config\.php|composer\.(json|lock)|\.env|README\.md) {
+      location ~ ^/(composer\.(json|lock)|\.env.*|README\.md)$ {
           deny all;
           return 403;
       }
@@ -223,8 +231,9 @@ Only `webhook.php` should be reachable over HTTP. All internal files (`config.ph
   ```
 
 ### File Permissions
-Ensure the web server / PHP user owns `storage/` with restricted permissions:
+Ensure the web server / PHP user owns `storage/` and `.env` with restricted permissions:
 ```bash
+chmod 640 .env
 chmod -R 750 storage
 ```
 
@@ -244,7 +253,7 @@ This creates all tables idempotently (`users`, `telegram_accounts`, `mandatory_c
 ## 14. Running the Application
 
 ### Production (Webhook Mode)
-Once `config.php`, `cli/init_db.php`, and `cli/set_webhook.php set ...` are complete, Telegram delivers all incoming messages and button presses directly to `webhook.php`.
+Once `.env`, `cli/init_db.php`, and `cli/set_webhook.php set ...` are complete, Telegram delivers all incoming messages and button presses directly to `webhook.php`.
 
 ### Local / VPS Testing (Long-Polling Mode)
 If you do not have a public HTTPS domain yet, run the polling worker:
@@ -268,7 +277,7 @@ php tests/run_tests.php
 ## 15. Administrator Configuration
 
 1. Find your numeric Telegram User ID (for example, by messaging `@userinfobot` or checking `/info` after starting the bot).
-2. Add your numeric ID to `admins` in `config.php` (or `ADMIN_TELEGRAM_IDS` in environment variables).
+2. Add your numeric ID to `ADMIN_TELEGRAM_IDS` in `.env` (comma-separated for multiple admins).
 3. Send `/admin` to the bot in a private chat to open the Administrator Dashboard.
 
 ---
@@ -286,17 +295,17 @@ php tests/run_tests.php
 
 ## 17. Troubleshooting
 
-- **Webhook returns 403 Forbidden**: Verify that `TELEGRAM_WEBHOOK_SECRET` in `config.php` matches the secret registered via `php cli/set_webhook.php set <url>`.
+- **Webhook returns 403 Forbidden**: Verify that `TELEGRAM_WEBHOOK_SECRET` in `.env` matches the secret registered via `php cli/set_webhook.php set <url>`.
 - **Mandatory subscription always reports not subscribed**: Confirm the bot is an administrator in the target channel and the channel identifier (`@username` or `-100...`) is correct.
-- **MTProto login reports library or API missing**: Run `composer install` and verify valid `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` values are set in `config.php`.
+- **MTProto login reports library or API missing**: Run `composer install` and verify valid `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` values are set in `.env`.
 - **SQLite write errors**: Ensure `storage/database/` and `storage/logs/` are writable by the PHP-FPM / web server user (`chmod -R 750 storage`).
 
 ---
 
 ## 18. Security Recommendations
 
-1. **Protect `config.php` and `storage/`**: Never expose `config.php`, `.env`, `storage/database/`, or `storage/sessions/` over HTTP.
+1. **Protect `.env` and `storage/`**: Never expose `.env`, `storage/database/`, or `storage/sessions/` over HTTP.
 2. **Use a Strong Encryption Key & Webhook Secret**: Always replace placeholder values for `APP_ENCRYPTION_KEY` and `TELEGRAM_WEBHOOK_SECRET` before going live.
 3. **Never Disable 2FA**: The bot natively supports Telegram Two-Factor Authentication; verification codes and 2FA passwords are processed strictly in memory during official login and are never saved, logged, or sent to administrators.
-4. **Keep `debug` Disabled**: Keep `'debug' => false` in `config.php` so internal file paths and stack traces are never returned to users.
-5. **Rotate Logs & Restrict Backups**: Regularly back up `storage/database/` and `storage/sessions/` to encrypted private storage, and never commit them to Git.
+4. **Keep `APP_DEBUG` Disabled**: Keep `APP_DEBUG=false` in `.env` so internal file paths and stack traces are never returned to users.
+5. **Rotate Logs & Restrict Backups**: Regularly back up `storage/database/` and `storage/sessions/` to encrypted private storage, and never commit live secrets or sessions to Git.

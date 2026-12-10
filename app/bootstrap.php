@@ -7,6 +7,7 @@ use App\Bot\UserHandler;
 use App\Config\Config;
 use App\Database\Connection;
 use App\Database\Migrator;
+use App\I18n\Translator;
 use App\Logging\Logger;
 use App\Repositories\AccountRepository;
 use App\Repositories\ChannelRepository;
@@ -44,14 +45,14 @@ spl_autoload_register(static function (string $class) use ($rootDir): void {
 });
 
 /**
- * Builds the application service graph.
+ * Builds the application service graph from the single .env configuration.
  *
  * @param array{config?:Config,pdo?:PDO,botApi?:BotApiInterface,mtproto?:MtprotoClientInterface,autoMigrate?:bool} $overrides
  */
 function createAppContainer(array $overrides = []): array
 {
     $rootDir = dirname(__DIR__);
-    $config = $overrides['config'] ?? Config::fromFile($rootDir . '/config.php');
+    $config = $overrides['config'] ?? Config::fromEnvFile($rootDir . '/.env', $rootDir);
     date_default_timezone_set($config->getTimezone());
 
     $pdo = $overrides['pdo'] ?? Connection::create($config);
@@ -60,6 +61,7 @@ function createAppContainer(array $overrides = []): array
         $migrator->migrate();
     }
 
+    $translator = new Translator($config->getDefaultLanguage());
     $crypto = new CryptoService($config->getEncryptionKey());
     $logger = new Logger($pdo, $config->getStoragePath('logs_path'));
 
@@ -73,7 +75,7 @@ function createAppContainer(array $overrides = []): array
     $mtproto = $overrides['mtproto'] ?? new MadelineProtoClient($config);
 
     $subscriptionService = new SubscriptionService($botApi, $channels, $logger);
-    $notificationService = new NotificationService($config, $botApi, $logs, $settings);
+    $notificationService = new NotificationService($config, $botApi, $logs, $settings, $users, $translator);
     $accountManager = new AccountManagerService(
         $config,
         $accounts,
@@ -82,10 +84,11 @@ function createAppContainer(array $overrides = []): array
         $crypto,
         $mtproto,
         $notificationService,
-        $logger
+        $logger,
+        $translator
     );
     $accountMonitor = new AccountMonitorService($config, $accounts, $mtproto, $notificationService, $logger);
-    $groupManager = new GroupManagerService($config, $accounts, $accountManager, $mtproto, $botApi, $logger);
+    $groupManager = new GroupManagerService($config, $accounts, $accountManager, $mtproto, $botApi, $logger, $translator);
     $adminService = new AdminService(
         $config,
         $pdo,
@@ -109,9 +112,10 @@ function createAppContainer(array $overrides = []): array
         $subscriptionService,
         $accountManager,
         $accountMonitor,
-        $groupManager
+        $groupManager,
+        $translator
     );
-    $adminHandler = new AdminHandler($config, $botApi, $users, $adminService);
+    $adminHandler = new AdminHandler($config, $botApi, $users, $adminService, $translator);
 
     $router = new UpdateRouter(
         $config,
@@ -121,11 +125,13 @@ function createAppContainer(array $overrides = []): array
         $subscriptionService,
         $userHandler,
         $adminHandler,
-        $logger
+        $logger,
+        $translator
     );
 
     return [
         'config' => $config,
+        'translator' => $translator,
         'pdo' => $pdo,
         'crypto' => $crypto,
         'logger' => $logger,

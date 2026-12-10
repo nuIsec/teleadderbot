@@ -5,7 +5,8 @@ if (PHP_SAPI !== 'cli') {
     exit("CLI only.\n");
 }
 
-require_once dirname(__DIR__) . '/app/bootstrap.php';
+$rootDir = dirname(__DIR__);
+require_once $rootDir . '/app/bootstrap.php';
 
 use App\Config\Config;
 use App\Security\CryptoService;
@@ -285,43 +286,46 @@ function makeCallbackUpdate(int $userId, string $username, string $firstName, st
     ];
 }
 
+// 0. Single .env configuration checks
+assertTrue(is_file($rootDir . '/.env'), 'Single .env file exists at project root');
+assertTrue(!file_exists($rootDir . '/config.php'), 'config.php has been removed');
+assertTrue(!file_exists($rootDir . '/.env.example'), '.env.example has been removed so only one .env exists');
+
 $tempBase = sys_get_temp_dir() . '/tg_bot_test_' . bin2hex(random_bytes(4));
 mkdir($tempBase . '/sessions', 0750, true);
 mkdir($tempBase . '/logs', 0750, true);
 mkdir($tempBase . '/exports', 0750, true);
 
-$testConfig = new Config([
-    'app' => [
-        'name' => 'Telegram Group & Account Manager Bot',
-        'version' => '1.0.0',
-        'timezone' => 'UTC',
-        'debug' => false,
-        'encryption_key' => '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-        'max_accounts_per_user' => 5,
-        'session_check_interval_seconds' => 3600,
-        'auth_flow_ttl_seconds' => 600,
-    ],
-    'telegram' => [
-        'api_id' => '123456',
-        'api_hash' => 'abcdef1234567890abcdef1234567890',
-        'bot_token' => '999999:TEST_BOT_TOKEN_SECRET_VALUE',
-        'webhook_secret' => 'test_webhook_secret_token',
-        'api_base_url' => 'https://api.telegram.org',
-        'request_timeout_seconds' => 10,
-    ],
-    'admins' => [1001],
-    'database' => [
-        'driver' => 'sqlite',
-        'sqlite_path' => $tempBase . '/test.sqlite',
-    ],
-    'storage' => [
-        'base_path' => $tempBase,
-        'database_path' => $tempBase,
-        'sessions_path' => $tempBase . '/sessions',
-        'logs_path' => $tempBase . '/logs',
-        'exports_path' => $tempBase . '/exports',
-    ],
-]);
+$testEnvPath = $tempBase . '/.env';
+file_put_contents($testEnvPath, <<<ENV
+# Test environment config
+TELEGRAM_API_ID=123456
+TELEGRAM_API_HASH=abcdef1234567890abcdef1234567890
+TELEGRAM_BOT_TOKEN=999999:TEST_BOT_TOKEN_SECRET_VALUE
+TELEGRAM_WEBHOOK_SECRET=test_webhook_secret_token
+ADMIN_TELEGRAM_IDS=1001
+APP_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+APP_NAME="Telegram Group & Account Manager Bot"
+APP_VERSION=1.0.0
+APP_TIMEZONE=UTC
+DEFAULT_LANGUAGE=en
+MAX_ACCOUNTS_PER_USER=5
+SESSION_CHECK_INTERVAL=3600
+AUTH_FLOW_TTL=600
+REQUEST_TIMEOUT=10
+DB_DRIVER=sqlite
+DB_SQLITE_PATH={$tempBase}/test.sqlite
+STORAGE_BASE_PATH={$tempBase}
+STORAGE_DATABASE_PATH={$tempBase}
+STORAGE_SESSIONS_PATH={$tempBase}/sessions
+STORAGE_LOGS_PATH={$tempBase}/logs
+STORAGE_EXPORTS_PATH={$tempBase}/exports
+ENV);
+
+$testConfig = Config::fromEnvFile($testEnvPath, $tempBase);
+assertTrue($testConfig->getTelegramApiId() === '123456', 'Config loads TELEGRAM_API_ID from .env');
+assertTrue($testConfig->getDefaultLanguage() === 'en', 'Config defaults language to English (en)');
+assertTrue($testConfig->isAdmin(1001) && !$testConfig->isAdmin(2001), 'Config parses ADMIN_TELEGRAM_IDS from .env');
 
 $fakeBot = new FakeBotApi();
 $fakeMtproto = new FakeMtprotoClient();
@@ -345,7 +349,7 @@ $monitor = $app['accountMonitor'];
 $enc = $crypto->encrypt('+201012345678');
 assertTrue($enc !== '+201012345678' && $crypto->decrypt($enc) === '+201012345678', 'CryptoService AES-256-GCM roundtrip');
 assertTrue(CryptoService::maskPhone('+201012345678') === '+20*******678', 'Phone number masking hides middle digits');
-$sanitized = CryptoService::sanitizeError('Failed at /var/www/html/config.php with token 123456789:ABCDEFabcdef1234567890');
+$sanitized = CryptoService::sanitizeError('Failed at /var/www/html/.env with token 123456789:ABCDEFabcdef1234567890');
 assertTrue(!str_contains($sanitized, '/var/www') && !str_contains($sanitized, 'ABCDEFabcdef'), 'Error sanitizer strips internal paths and bot tokens');
 assertTrue(Validator::isValidPhone('+201012345678') && !Validator::isValidPhone('010123'), 'Validator enforces E.164 phone numbers');
 
@@ -368,17 +372,39 @@ $router->handleUpdate(makeMessageUpdate(1001, 'rootadmin', 'Root', '@official_up
 $chMsg = $fakeBot->lastMessageFor(1001);
 assertTrue($chMsg !== null && str_contains($chMsg['text'], 'Mandatory channel added'), 'Admin adds mandatory subscription channel');
 
-// 4. Mandatory channel subscription gate for regular user
+// 4. Mandatory channel subscription gate + pre-subscription language switching
 $router->handleUpdate(makeMessageUpdate(2001, 'alice', 'Alice', '/start'));
 $subMsg = $fakeBot->lastMessageFor(2001);
-assertTrue($subMsg !== null && str_contains($subMsg['text'], 'Mandatory Channel Subscription Required'), 'Unsubscribed user blocked by mandatory channel gate');
+assertTrue($subMsg !== null && str_contains($subMsg['text'], 'Mandatory Channel Subscription Required'), 'Unsubscribed user blocked by mandatory channel gate (default English)');
 
+$router->handleUpdate(makeCallbackUpdate(2001, 'alice', 'Alice', 'lang:set:ar'));
+$subArMsg = $fakeBot->lastMessageFor(2001);
+assertTrue($subArMsg !== null && str_contains($subArMsg['text'], 'الاشتراك الإجباري في القنوات مطلوب'), 'Unsubscribed user can switch language to Arabic');
+
+$router->handleUpdate(makeCallbackUpdate(2001, 'alice', 'Alice', 'lang:set:en'));
 $fakeBot->channelMembers['@official_updates'][2001] = 'member';
 $router->handleUpdate(makeCallbackUpdate(2001, 'alice', 'Alice', 'sub:verify'));
 $unlockedMsg = $fakeBot->lastMessageFor(2001);
 assertTrue($unlockedMsg !== null && str_contains($unlockedMsg['text'], 'Welcome, <b>Alice</b>'), 'User unlocked after joining mandatory channel and verifying');
 
-// 5. Connect Account 1 (OTP flow) and verify admin notification contains NO codes/passwords
+// 5. Multi-language switching across all 4 languages (en, ar, ru, zh)
+$router->handleUpdate(makeMessageUpdate(2001, 'alice', 'Alice', '/lang'));
+$langMenu = $fakeBot->lastMessageFor(2001);
+assertTrue($langMenu !== null && str_contains($langMenu['text'], 'Select Bot Language'), '/lang opens language selection menu');
+
+$router->handleUpdate(makeCallbackUpdate(2001, 'alice', 'Alice', 'lang:set:ar'));
+assertTrue(str_contains((string) ($fakeBot->lastMessageFor(2001)['text'] ?? ''), 'مرحباً، <b>Alice</b>'), 'Bot switches to Arabic');
+
+$router->handleUpdate(makeCallbackUpdate(2001, 'alice', 'Alice', 'lang:set:ru'));
+assertTrue(str_contains((string) ($fakeBot->lastMessageFor(2001)['text'] ?? ''), 'Добро пожаловать, <b>Alice</b>'), 'Bot switches to Russian');
+
+$router->handleUpdate(makeCallbackUpdate(2001, 'alice', 'Alice', 'lang:set:zh'));
+assertTrue(str_contains((string) ($fakeBot->lastMessageFor(2001)['text'] ?? ''), '欢迎，<b>Alice</b>'), 'Bot switches to Chinese');
+
+$router->handleUpdate(makeCallbackUpdate(2001, 'alice', 'Alice', 'lang:set:en'));
+assertTrue(str_contains((string) ($fakeBot->lastMessageFor(2001)['text'] ?? ''), 'Welcome, <b>Alice</b>'), 'Bot switches back to default English');
+
+// 6. Connect Account 1 (OTP flow) and verify admin notification contains NO codes/passwords
 $router->handleUpdate(makeCallbackUpdate(2001, 'alice', 'Alice', 'acc:add'));
 $router->handleUpdate(makeMessageUpdate(2001, 'alice', 'Alice', '+201012345678'));
 $router->handleUpdate(makeMessageUpdate(2001, 'alice', 'Alice', '12345'));
@@ -397,7 +423,7 @@ assertTrue(
     'Admin notification includes User ID, username, masked phone, status, and zero OTP codes'
 );
 
-// 6. Connect Account 2 (with 2FA enabled — never asked to disable 2FA!)
+// 7. Connect Account 2 (with 2FA enabled — never asked to disable 2FA!)
 $fakeMtproto->require2faOnNext = true;
 $router->handleUpdate(makeCallbackUpdate(2001, 'alice', 'Alice', 'acc:add'));
 $router->handleUpdate(makeMessageUpdate(2001, 'alice', 'Alice', '+919876543210'));
@@ -420,7 +446,7 @@ $dbDump = var_export($pdo->query('SELECT * FROM telegram_accounts')->fetchAll(),
     . var_export($pdo->query('SELECT * FROM users')->fetchAll(), true);
 assertTrue(!str_contains($dbDump, 'Strong2FA#Pass') && !str_contains($dbDump, '12345'), 'Database contains zero verification codes or 2FA passwords');
 
-// 7. Strict ownership isolation: User B (3001) cannot access User A (2001) accounts
+// 8. Strict ownership isolation: User B (3001) cannot access User A (2001) accounts
 $fakeBot->channelMembers['@official_updates'][3001] = 'member';
 $router->handleUpdate(makeMessageUpdate(3001, 'bob', 'Bob', '/start'));
 $router->handleUpdate(makeCallbackUpdate(3001, 'bob', 'Bob', 'acc:view:1'));
@@ -431,7 +457,7 @@ $router->handleUpdate(makeCallbackUpdate(3001, 'bob', 'Bob', 'acc:remove:1'));
 $bobCb = $fakeBot->callbackAnswers[count($fakeBot->callbackAnswers) - 1] ?? null;
 assertTrue($bobCb !== null && str_contains((string) $bobCb['text'], 'not found'), 'User B cannot remove User A account');
 
-// 8. Group Manager workflows (all 5 operations from source repository)
+// 9. Group Manager workflows (all 5 operations from source repository)
 $router->handleUpdate(makeCallbackUpdate(2001, 'alice', 'Alice', 'grp:op:announce:1'));
 $router->handleUpdate(makeMessageUpdate(2001, 'alice', 'Alice', '@community_grp'));
 $router->handleUpdate(makeMessageUpdate(2001, 'alice', 'Alice', 'Good morning everyone!'));
@@ -466,7 +492,7 @@ $router->handleUpdate(makeMessageUpdate(2001, 'alice', 'Alice', '@community_grp'
 $router->handleUpdate(makeCallbackUpdate(2001, 'alice', 'Alice', 'grp:confirm'));
 assertTrue(str_contains((string) ($fakeBot->lastMessageFor(2001)['text'] ?? ''), 'https://t.me/+OptInInvite123'), 'Group Manager creates opt-in invite link');
 
-// 9. Account Monitor detects expired session & notifies owner
+// 10. Account Monitor detects expired session & notifies owner
 foreach ($fakeMtproto->sessions as $sPath => &$sData) {
     $sData = ['status' => 'reauth_required', 'error_code' => 'SESSION_REVOKED'];
     break;
@@ -477,7 +503,7 @@ assertTrue($monSummary['reauth_needed'] === 1 && $monSummary['healthy'] === 1, '
 $reauthAlert = $fakeBot->lastMessageFor(2001);
 assertTrue($reauthAlert !== null && str_contains($reauthAlert['text'], 'Reauthentication Required'), 'Owner notified when session requires reauthentication');
 
-// 10. Admin Dashboard: stats, health (no internal paths!), block user, broadcast announcement
+// 11. Admin Dashboard: stats, health (no internal paths!), localized admin view, block user, broadcast announcement
 $router->handleUpdate(makeCallbackUpdate(1001, 'rootadmin', 'Root', 'admin:health'));
 $healthMsg = $fakeBot->lastMessageFor(1001);
 assertTrue(
@@ -487,6 +513,11 @@ assertTrue(
     && !str_contains($healthMsg['text'], 'TEST_BOT_TOKEN_SECRET_VALUE'),
     'System health hides internal paths, DB paths, and bot tokens'
 );
+
+$router->handleUpdate(makeCallbackUpdate(1001, 'rootadmin', 'Root', 'lang:set:zh'));
+$router->handleUpdate(makeMessageUpdate(1001, 'rootadmin', 'Root', '/admin'));
+assertTrue(str_contains((string) ($fakeBot->lastMessageFor(1001)['text'] ?? ''), '管理员控制台'), 'Admin Dashboard renders in Chinese when admin selects Chinese');
+$router->handleUpdate(makeCallbackUpdate(1001, 'rootadmin', 'Root', 'lang:set:en'));
 
 $router->handleUpdate(makeCallbackUpdate(1001, 'rootadmin', 'Root', 'admin:block_user'));
 $router->handleUpdate(makeMessageUpdate(1001, 'rootadmin', 'Root', '3001 Abuse'));

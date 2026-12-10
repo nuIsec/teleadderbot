@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
     first_name TEXT NULL,
     last_name TEXT NULL,
     role TEXT NOT NULL DEFAULT 'user', -- 'user' | 'admin'
+    language TEXT NOT NULL DEFAULT 'en', -- 'en' | 'ar' | 'ru' | 'zh'
     is_blocked INTEGER NOT NULL DEFAULT 0,
     block_reason TEXT NULL,
     conversation_state TEXT NULL,

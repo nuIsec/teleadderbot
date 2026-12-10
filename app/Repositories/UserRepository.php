@@ -22,15 +22,16 @@ final class UserRepository
         ?string $username,
         ?string $firstName,
         ?string $lastName,
-        string $role = 'user'
+        string $role = 'user',
+        string $defaultLanguage = 'en'
     ): array {
         $now = gmdate('Y-m-d H:i:s');
         $existing = $this->findByTelegramId($telegramId);
 
         if ($existing === null) {
             $stmt = $this->pdo->prepare(
-                'INSERT INTO users (telegram_id, username, first_name, last_name, role, is_blocked, last_active_at, created_at, updated_at)
-                 VALUES (:tid, :username, :first_name, :last_name, :role, 0, :last_active, :created_at, :updated_at)'
+                'INSERT INTO users (telegram_id, username, first_name, last_name, role, language, is_blocked, last_active_at, created_at, updated_at)
+                 VALUES (:tid, :username, :first_name, :last_name, :role, :language, 0, :last_active, :created_at, :updated_at)'
             );
             $stmt->execute([
                 ':tid' => $telegramId,
@@ -38,6 +39,7 @@ final class UserRepository
                 ':first_name' => $firstName,
                 ':last_name' => $lastName,
                 ':role' => $role,
+                ':language' => $defaultLanguage,
                 ':last_active' => $now,
                 ':created_at' => $now,
                 ':updated_at' => $now,
@@ -63,6 +65,20 @@ final class UserRepository
                 ':updated_at' => $now,
             ]);
         }
+
+        return $this->findByTelegramId($telegramId) ?? [];
+    }
+
+    public function setLanguage(int $telegramId, string $language): array
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE users SET language = :lang, updated_at = :updated WHERE telegram_id = :tid'
+        );
+        $stmt->execute([
+            ':lang' => $language,
+            ':updated' => gmdate('Y-m-d H:i:s'),
+            ':tid' => $telegramId,
+        ]);
 
         return $this->findByTelegramId($telegramId) ?? [];
     }

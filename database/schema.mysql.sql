@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
     first_name VARCHAR(255) NULL,
     last_name VARCHAR(255) NULL,
     role VARCHAR(32) NOT NULL DEFAULT 'user',
+    language VARCHAR(8) NOT NULL DEFAULT 'en',
     is_blocked TINYINT(1) NOT NULL DEFAULT 0,
     block_reason VARCHAR(500) NULL,
     conversation_state VARCHAR(128) NULL,

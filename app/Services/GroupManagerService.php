@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Config\Config;
+use App\I18n\Translator;
 use App\Logging\Logger;
 use App\Repositories\AccountRepository;
 use App\Security\CryptoService;
@@ -27,6 +28,7 @@ final class GroupManagerService
     private MtprotoClientInterface $mtproto;
     private BotApiInterface $botApi;
     private Logger $logger;
+    private Translator $translator;
 
     public function __construct(
         Config $config,
@@ -34,7 +36,8 @@ final class GroupManagerService
         AccountManagerService $accountManager,
         MtprotoClientInterface $mtproto,
         BotApiInterface $botApi,
-        Logger $logger
+        Logger $logger,
+        Translator $translator
     ) {
         $this->config = $config;
         $this->accounts = $accounts;
@@ -42,9 +45,10 @@ final class GroupManagerService
         $this->mtproto = $mtproto;
         $this->botApi = $botApi;
         $this->logger = $logger;
+        $this->translator = $translator;
     }
 
-    public function executeConfirmedOperation(int $userTelegramId, array $payload): array
+    public function executeConfirmedOperation(int $userTelegramId, array $payload, string $lang = 'en'): array
     {
         $accountId = (int) ($payload['account_id'] ?? 0);
         $op = (string) ($payload['operation'] ?? '');
@@ -52,13 +56,13 @@ final class GroupManagerService
 
         $account = $this->accounts->findOwnedById($accountId, $userTelegramId);
         if ($account === null) {
-            return ['ok' => false, 'message' => 'Selected account not found or access denied.'];
+            return ['ok' => false, 'message' => $this->translator->t($lang, 'account_not_found')];
         }
         if (($account['status'] ?? '') !== 'authorized') {
-            return ['ok' => false, 'message' => 'Selected account requires reauthentication before running group actions.'];
+            return ['ok' => false, 'message' => $this->translator->t($lang, 'grp_unavailable')];
         }
         if (!Validator::isValidGroupRef($groupRef)) {
-            return ['ok' => false, 'message' => 'Invalid group/channel reference.'];
+            return ['ok' => false, 'message' => $this->translator->t($lang, 'grp_invalid_target')];
         }
 
         $sessionPath = $this->accountManager->getSessionPathForOwnedAccount($account);
@@ -68,45 +72,45 @@ final class GroupManagerService
                 case 'announce':
                     $message = trim((string) ($payload['message'] ?? ''));
                     if ($message === '') {
-                        return ['ok' => false, 'message' => 'Announcement text cannot be empty.'];
+                        return ['ok' => false, 'message' => $this->translator->t($lang, 'grp_invalid_announcement')];
                     }
                     $res = $this->mtproto->sendGroupAnnouncement($sessionPath, $groupRef, $message);
                     $this->logger->logActivity($userTelegramId, 'group_announcement', $groupRef, 'success', 'Announcement sent.');
                     return [
                         'ok' => true,
-                        'message' => 'Announcement sent to <b>' . Validator::escapeHtml((string) ($res['title'] ?? $groupRef)) . '</b>.',
+                        'message' => $this->translator->t($lang, 'grp_res_announced', [
+                            'title' => Validator::escapeHtml((string) ($res['title'] ?? $groupRef)),
+                        ]),
                     ];
 
                 case 'ban':
                     $memberRef = trim((string) ($payload['member_ref'] ?? ''));
                     if (!Validator::isValidMemberRef($memberRef)) {
-                        return ['ok' => false, 'message' => 'Invalid target member username or ID.'];
+                        return ['ok' => false, 'message' => $this->translator->t($lang, 'grp_invalid_member')];
                     }
                     $res = $this->mtproto->banGroupMember($sessionPath, $groupRef, $memberRef);
                     $this->logger->logActivity($userTelegramId, 'group_ban_member', $groupRef, 'success', 'Moderated single member (ban).');
                     return [
                         'ok' => true,
-                        'message' => sprintf(
-                            'Member <b>%s</b> has been banned in <b>%s</b>.',
-                            Validator::escapeHtml((string) ($res['target_label'] ?? $memberRef)),
-                            Validator::escapeHtml((string) ($res['group_title'] ?? $groupRef))
-                        ),
+                        'message' => $this->translator->t($lang, 'grp_res_banned', [
+                            'member' => Validator::escapeHtml((string) ($res['target_label'] ?? $memberRef)),
+                            'title' => Validator::escapeHtml((string) ($res['group_title'] ?? $groupRef)),
+                        ]),
                     ];
 
                 case 'unban':
                     $memberRef = trim((string) ($payload['member_ref'] ?? ''));
                     if (!Validator::isValidMemberRef($memberRef)) {
-                        return ['ok' => false, 'message' => 'Invalid target member username or ID.'];
+                        return ['ok' => false, 'message' => $this->translator->t($lang, 'grp_invalid_member')];
                     }
                     $res = $this->mtproto->unbanGroupMember($sessionPath, $groupRef, $memberRef);
                     $this->logger->logActivity($userTelegramId, 'group_unban_member', $groupRef, 'success', 'Moderated single member (unban).');
                     return [
                         'ok' => true,
-                        'message' => sprintf(
-                            'Member <b>%s</b> has been unbanned in <b>%s</b>.',
-                            Validator::escapeHtml((string) ($res['target_label'] ?? $memberRef)),
-                            Validator::escapeHtml((string) ($res['group_title'] ?? $groupRef))
-                        ),
+                        'message' => $this->translator->t($lang, 'grp_res_unbanned', [
+                            'member' => Validator::escapeHtml((string) ($res['target_label'] ?? $memberRef)),
+                            'title' => Validator::escapeHtml((string) ($res['group_title'] ?? $groupRef)),
+                        ]),
                     ];
 
                 case 'export_admins':
@@ -132,11 +136,10 @@ final class GroupManagerService
                     $this->logger->logActivity($userTelegramId, 'group_export_admins', $groupRef, 'success', "Exported {$count} administrator record(s).");
                     return [
                         'ok' => true,
-                        'message' => sprintf(
-                            'Exported <b>%d</b> administrator record(s) from <b>%s</b> to <code>group_admins.json</code>.',
-                            $count,
-                            Validator::escapeHtml($groupTitle)
-                        ),
+                        'message' => $this->translator->t($lang, 'grp_res_exported', [
+                            'count' => $count,
+                            'title' => Validator::escapeHtml($groupTitle),
+                        ]),
                     ];
 
                 case 'invite':
@@ -144,15 +147,14 @@ final class GroupManagerService
                     $this->logger->logActivity($userTelegramId, 'group_invite_created', $groupRef, 'success', 'Opt-in invite link generated.');
                     return [
                         'ok' => true,
-                        'message' => sprintf(
-                            "Opt-in invitation link created for <b>%s</b>:\n%s\n\n<i>Share only with people who choose to join.</i>",
-                            Validator::escapeHtml((string) ($res['group_title'] ?? $groupRef)),
-                            Validator::escapeHtml((string) ($res['link'] ?? ''))
-                        ),
+                        'message' => $this->translator->t($lang, 'grp_res_invite', [
+                            'title' => Validator::escapeHtml((string) ($res['group_title'] ?? $groupRef)),
+                            'link' => Validator::escapeHtml((string) ($res['link'] ?? '')),
+                        ]),
                     ];
 
                 default:
-                    return ['ok' => false, 'message' => 'Unknown group operation.'];
+                    return ['ok' => false, 'message' => $this->translator->t($lang, 'unknown_action')];
             }
         } catch (\Throwable $e) {
             $this->logger->logActivity($userTelegramId, 'group_action_failed', $groupRef, 'error', $e->getMessage());
